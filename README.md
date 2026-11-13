@@ -3,7 +3,6 @@
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-blue.svg)](https://en.cppreference.com/w/cpp/17)
 [![Qt 6](https://img.shields.io/badge/Qt-6.5%20to%206.12%2B-green.svg)](https://www.qt.io/)
 [![Qt Quick 3D](https://img.shields.io/badge/Render-Qt%20Quick%203D-brightgreen.svg)](https://doc.qt.io/qt-6/qtquick3d-index.html)
-[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 *A story-driven, real-world disaster survival driving game set in South Kolkata across a 5 km map centered on Jadavpur University.*
 
@@ -211,10 +210,3 @@ Kolkata_Escape/
 - **Map Data**: The preprocessed `data/kolkata.json` file is committed to the repository so you do **not** need Python, GDAL, or OSMnx installed to build and play the game immediately.
 
 ---
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-#   K o l k a t a - E s c a p e  
- 

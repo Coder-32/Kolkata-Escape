@@ -1,0 +1,85 @@
+# ==============================================================================
+# Kolkata Escape - .gitignore
+# ==============================================================================
+
+# Build Output Directories
+build/
+build*/
+cmake-build-*/
+out/
+bin/
+*.exe
+*.dll
+*.so
+*.dylib
+*.a
+*.lib
+*.obj
+*.o
+
+# CMake Generated Files & Cache
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+*.cmake
+!CMakeLists.txt
+
+# Qt Creator & IDE Project Files
+.qtcreator/
+*.user
+*.user.*
+.vscode/
+.idea/
+*.autosave
+*.qmlc
+*.jsc
+*.rcc
+.rcc/
+.moc/
+.obj/
+
+# Python Virtual Environments & OSMnx / Overpass Fetch Caches
+.venv/
+venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyd
+.pytest_cache/
+*.pkl
+
+# Runtime Caches & Generated Assets (TextureGenerator & FacadeAtlas recreate these automatically on startup)
+cache/*
+!cache/.gitkeep
+!cache/textures/
+cache/textures/*
+!cache/textures/.gitkeep
+!cache/textures/partB/
+cache/textures/partB/*
+!cache/textures/partB/.gitkeep
+cache/mpl/
+
+# Logs & Temporary Files
+*.log
+*.tmp
+*.bak
+*.swp
+*~
+err.txt
+out.txt
+stderr.log
+
+# Temporary Screen Captures
+*_capture.png
+crop_*.png
+screenshot*.png
+
+# Operating System Files
+.DS_Store
+Thumbs.db
+desktop.ini
+$RECYCLE.BIN/
+

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "cutscenes": {
+    "CS_DUMMY_INTRO": {
+      "duration": 5.0,
+      "dialogueId": "DLG_DUMMY_CUTSCENE",
+      "keyframes": [
+        { "t": 0.0, "pos": [-134.0, 4.5, -184.0], "lookAt": [-119.5, 2.5, -174.2], "fov": 62.0 },
+        { "t": 2.5, "pos": [-128.0, 9.0, -162.0], "lookAt": [-86.1, 2.0, 114.9],   "fov": 66.0 },
+        { "t": 5.0, "pos": [-138.4, 3.2, -180.0], "lookAt": [-138.4, 1.2, -165.0], "fov": 64.0 }
+      ]
+    }
+  }
+}

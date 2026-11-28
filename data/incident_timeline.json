@@ -1,0 +1,43 @@
+{
+  "version": 2,
+  "duration": 26.0,
+  "fps": 30,
+  "maxVehicles": 25,
+  "maxPeople": 40,
+  "cameraKeyframes": [
+    { "t": 0.0,  "pos": [-131.5, 1.7, -184.5], "lookAt": [-120.5, 2.2, -173.5], "fov": 56.0 },
+    { "t": 2.0,  "pos": [-124.2, 1.32, -176.2], "lookAt": [-122.4, 1.04, -175.0], "fov": 42.0 },
+    { "t": 4.5,  "pos": [-125.0, 1.48, -176.8], "lookAt": [-122.4, 1.04, -175.0], "fov": 46.0 },
+    { "t": 4.51, "pos": [-136.0, 2.2, -182.0], "lookAt": [-60.0, 145.0, -40.0], "fov": 68.0 },
+    { "t": 8.5,  "pos": [-136.5, 2.4, -183.5], "lookAt": [-45.0, 175.0, -10.0], "fov": 72.0 },
+    { "t": 11.2, "pos": [-137.2, 2.3, -184.5], "lookAt": [-70.0, 150.0, -60.0], "fov": 76.0 },
+    { "t": 13.0, "pos": [-137.6, 2.4, -185.0], "lookAt": [-55.0, 95.0, -35.0], "fov": 75.0 },
+    { "t": 17.0, "pos": [-138.0, 2.2, -186.5], "lookAt": [-85.0, 34.0, -90.0], "fov": 72.0 },
+    { "t": 17.01,"pos": [-137.8, 1.45, -189.0], "lookAt": [-137.4, 0.70, -160.0], "fov": 68.0 },
+    { "t": 20.5, "pos": [-139.2, 2.5, -195.5], "lookAt": [-132.0, 1.9, -162.0], "fov": 70.0 },
+    { "t": 23.0, "pos": [-174.0, 36.0, -242.0], "lookAt": [-95.0, 24.0, -110.0], "fov": 74.0 },
+    { "t": 26.0, "pos": [-186.0, 44.0, -258.0], "lookAt": [-90.0, 28.0, -105.0], "fov": 76.0 }
+  ],
+  "gradeKeyframes": [
+    { "t": 0.0,  "skyTop": "#46709F", "skyHor": "#F2C98A", "fog": "#ECC68D", "fogDensity": 0.56, "sun": "#FFD280", "sunElev": 16.0 },
+    { "t": 4.5,  "skyTop": "#4D6F96", "skyHor": "#EBBA7C", "fog": "#E0B278", "fogDensity": 0.62, "sun": "#FFC26B", "sunElev": 14.5 },
+    { "t": 8.5,  "skyTop": "#74412A", "skyHor": "#EA8A32", "fog": "#CD6E2C", "fogDensity": 0.74, "sun": "#FF8C32", "sunElev": 11.0 },
+    { "t": 11.2, "skyTop": "#241E26", "skyHor": "#70422D", "fog": "#4D3229", "fogDensity": 0.84, "sun": "#9E5E36", "sunElev": 7.5 },
+    { "t": 13.0, "skyTop": "#5B3228", "skyHor": "#E27D35", "fog": "#BD5B2C", "fogDensity": 0.78, "sun": "#FF8E3C", "sunElev": 9.0 },
+    { "t": 17.0, "skyTop": "#4E2422", "skyHor": "#D65A2B", "fog": "#B44D29", "fogDensity": 0.84, "sun": "#FF6A2E", "sunElev": 7.5 },
+    { "t": 20.5, "skyTop": "#3B1B1B", "skyHor": "#BA4525", "fog": "#963A22", "fogDensity": 0.88, "sun": "#FF5224", "sunElev": 6.0 },
+    { "t": 26.0, "skyTop": "#281316", "skyHor": "#9E371E", "fog": "#7A2D1D", "fogDensity": 0.90, "sun": "#E6441E", "sunElev": 5.0 }
+  ],
+  "soundCues": [
+    { "t": 2.05, "cue": "tremor" },
+    { "t": 2.35, "cue": "birds" },
+    { "t": 2.75, "cue": "rumble" },
+    { "t": 4.80, "cue": "portal_open" },
+    { "t": 8.80, "cue": "ship_pass" },
+    { "t": 14.10, "cue": "fly_over" },
+    { "t": 15.20, "cue": "impact" },
+    { "t": 15.35, "cue": "shockwave" },
+    { "t": 17.10, "cue": "crack" },
+    { "t": 23.05, "cue": "title_hit" }
+  ]
+}

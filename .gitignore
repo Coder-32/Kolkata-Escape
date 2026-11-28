@@ -62,6 +62,10 @@ cache/textures/partB/*
 !cache/textures/partB/.gitkeep
 cache/mpl/
 
+# Player Saves & Settings (created at runtime)
+saves/*
+!saves/.gitkeep
+
 # Logs & Temporary Files
 *.log
 *.tmp

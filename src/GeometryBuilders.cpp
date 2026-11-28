@@ -246,6 +246,7 @@ float roadWidthForEdge(const RoadEdge &edge) {
         return 5.0f;
     case HighwayType::Other:
     default:
+        if (edge.highway.endsWith("_link")) return 5.5f;
         if (edge.highway == "unclassified") return 5.0f;
         return 3.0f;
     }
@@ -353,7 +354,7 @@ MeshData buildGroundMesh(const QRectF &worldBounds) {
     return mesh;
 }
 
-MeshData buildRoadMesh(const MapData &data, const TileContent &tile) {
+MeshData buildRoadMesh(const MapData &data, const ElevationSystem &elevation, const TileContent &tile) {
     MeshData mesh;
     const auto &edges = data.edges();
     const LinearColor white{1.0f, 1.0f, 1.0f, 1.0f};
@@ -362,6 +363,7 @@ MeshData buildRoadMesh(const MapData &data, const TileContent &tile) {
     mesh.indices.reserve(tile.roadSegments.size() * 64);
 
     for (const auto &seg : tile.roadSegments) {
+        if (elevation.isElevatedOrRampEdge(seg.first)) continue;
         const RoadEdge &edge = edges[seg.first];
         const QPointF &p0 = edge.points[seg.second];
         const QPointF &p1 = edge.points[seg.second + 1];
@@ -381,7 +383,7 @@ MeshData buildRoadMesh(const MapData &data, const TileContent &tile) {
     return mesh;
 }
 
-MeshData buildFootpathMesh(const MapData &data, const QHash<qint64, int> &nodeDegrees, const TileContent &tile) {
+MeshData buildFootpathMesh(const MapData &data, const ElevationSystem &elevation, const QHash<qint64, int> &nodeDegrees, const TileContent &tile) {
     MeshData mesh;
     const auto &edges = data.edges();
     const auto &buildings = data.buildings();
@@ -451,6 +453,7 @@ MeshData buildFootpathMesh(const MapData &data, const QHash<qint64, int> &nodeDe
     };
 
     for (const auto &seg : tile.roadSegments) {
+        if (elevation.isElevatedOrRampEdge(seg.first)) continue;
         const RoadEdge &edge = edges[seg.first];
         if (edge.bridge || edge.tunnel) continue;
 
@@ -688,7 +691,7 @@ MeshData buildFootpathMesh(const MapData &data, const QHash<qint64, int> &nodeDe
     return mesh;
 }
 
-MeshData buildRoadMarkingMesh(const MapData &data, const TileContent &tile) {
+MeshData buildRoadMarkingMesh(const MapData &data, const ElevationSystem &elevation, const TileContent &tile) {
     MeshData mesh;
     const auto &edges = data.edges();
     const auto &sigPoints = data.trafficSignals();
@@ -716,6 +719,7 @@ MeshData buildRoadMarkingMesh(const MapData &data, const TileContent &tile) {
     };
 
     for (const auto &seg : tile.roadSegments) {
+        if (elevation.isElevatedOrRampEdge(seg.first)) continue;
         const RoadEdge &edge = edges[seg.first];
         const auto ht = edge.highwayType;
 
@@ -814,6 +818,7 @@ MeshData buildRoadMarkingMesh(const MapData &data, const TileContent &tile) {
         nearRoads.erase(std::unique(nearRoads.begin(), nearRoads.end()), nearRoads.end());
 
         for (int ri : nearRoads) {
+            if (elevation.isElevatedOrRampEdge(ri)) continue;
             const RoadEdge &edge = edges[ri];
             if (edge.highwayType != HighwayType::MotorwayTrunk &&
                 edge.highwayType != HighwayType::Primary &&
@@ -1456,8 +1461,8 @@ MeshData buildRailwayMesh(const MapData &data, const TileContent &tile) {
 
     for (const auto &seg : tile.railSegments) {
         const Railway &r = rails[seg.first];
-        // Underground Metro tunnels must not be rendered on the street surface
-        if (r.kind == "subway") continue;
+        // Underground Metro tunnels must not be rendered; surface broad-gauge rail is rendered by RailwaySystem (no duplicate geometry)
+        if (r.kind != "tram") continue;
 
         const QPointF &p0 = r.points[seg.second];
         const QPointF &p1 = r.points[seg.second + 1];
@@ -1472,19 +1477,11 @@ MeshData buildRailwayMesh(const MapData &data, const TileContent &tile) {
         const float len = std::sqrt(dx * dx + dy * dy);
         if (len < 1e-4f) continue;
 
-        if (r.kind == "tram") {
-            // Street-embedded Kolkata tram rails: no gravel ballast, slim flush steel rails only
-            const float nx = -dy / len * 0.72f;
-            const float ny = dx / len * 0.72f;
-            emitRibbonSegment(mesh, ax + nx, ay + ny, bx + nx, by + ny, 0.0295f, 0.075f, tramRailCol, false, 2.0f);
-            emitRibbonSegment(mesh, ax - nx, ay - ny, bx - nx, by - ny, 0.0295f, 0.075f, tramRailCol, false, 2.0f);
-        } else {
-            emitRibbonSegment(mesh, ax, ay, bx, by, 0.036f, 2.0f, ballastCol, true, 2.0f, 8);
-            const float nx = -dy / len * 0.72f;
-            const float ny = dx / len * 0.72f;
-            emitRibbonSegment(mesh, ax + nx, ay + ny, bx + nx, by + ny, 0.056f, 0.14f, railCol, false, 2.0f);
-            emitRibbonSegment(mesh, ax - nx, ay - ny, bx - nx, by - ny, 0.056f, 0.14f, railCol, false, 2.0f);
-        }
+        // Street-embedded Kolkata tram rails: no gravel ballast, slim flush steel rails only
+        const float nx = -dy / len * 0.72f;
+        const float ny = dx / len * 0.72f;
+        emitRibbonSegment(mesh, ax + nx, ay + ny, bx + nx, by + ny, 0.0295f, 0.075f, tramRailCol, false, 2.0f);
+        emitRibbonSegment(mesh, ax - nx, ay - ny, bx - nx, by - ny, 0.0295f, 0.075f, tramRailCol, false, 2.0f);
     }
 
     mesh.finalizeBounds();
@@ -1606,6 +1603,340 @@ MeshData buildTreeUnitMesh() {
 
     mesh.finalizeBounds();
     return mesh;
+}
+
+FlyoverTileMeshes buildFlyoverMeshes(const MapData &data, const ElevationSystem &elevation, const TileContent &tile) {
+    FlyoverTileMeshes out;
+    if (tile.elevatedSegs.empty()) return out;
+    Q_UNUSED(data);
+
+    const LinearColor white{1.0f, 1.0f, 1.0f, 1.0f};
+    const LinearColor whitePaint = toLinearHex("#e5e4dc");
+    const LinearColor yellowPaint = toLinearHex("#d8b44c");
+    const LinearColor kerbTopCol = toLinearHex("#e6e4de");
+    const LinearColor kerbSideCol = toLinearHex("#b7b5ae");
+    const LinearColor parapetTopCol = toLinearHex("#dcdad2");
+    const LinearColor parapetWallCol = toLinearHex("#c4c2ba");
+    const LinearColor soffitSideCol = toLinearHex("#a5a49d");
+    const LinearColor soffitBotCol = toLinearHex("#86857f");
+    const LinearColor retainColA = toLinearHex("#b7b4ac");
+    const LinearColor retainColB = toLinearHex("#aca9a1");
+    const LinearColor pierCol = toLinearHex("#b5b4ad");
+    const LinearColor pierPlinthCol = toLinearHex("#919089");
+    const LinearColor capBeamCol = toLinearHex("#a1a099");
+
+    auto emitQuad3 = [&](MeshData &mesh,
+                         const QVector3D &p0, const QVector3D &p1,
+                         const QVector3D &p2, const QVector3D &p3,
+                         const QVector3D &n,
+                         float u0, float v0, float u1, float v1,
+                         const LinearColor &c) {
+        emitOrientedQuad(
+            mesh,
+            {p0.x(), p0.y(), p0.z(), n.x(), n.y(), n.z(), u0, v0, c.r, c.g, c.b, 1.0f},
+            {p1.x(), p1.y(), p1.z(), n.x(), n.y(), n.z(), u1, v0, c.r, c.g, c.b, 1.0f},
+            {p2.x(), p2.y(), p2.z(), n.x(), n.y(), n.z(), u1, v1, c.r, c.g, c.b, 1.0f},
+            {p3.x(), p3.y(), p3.z(), n.x(), n.y(), n.z(), u0, v1, c.r, c.g, c.b, 1.0f});
+    };
+
+    auto emitBox3 = [&](MeshData &mesh,
+                        const QVector3D &center,
+                        const QVector3D &axisAlong,
+                        const QVector3D &axisRight,
+                        float halfL, float halfW,
+                        float yBot, float yTop,
+                        const LinearColor &sideCol,
+                        const LinearColor &capCol) {
+        const QVector3D cL = axisRight * halfW;
+        const QVector3D cF = axisAlong * halfL;
+        const QVector3D bl = center - cF - cL;
+        const QVector3D br = center - cF + cL;
+        const QVector3D fr = center + cF + cL;
+        const QVector3D fl = center + cF - cL;
+
+        const QVector3D b0(bl.x(), yBot, bl.z()), b1(br.x(), yBot, br.z()),
+                        b2(fr.x(), yBot, fr.z()), b3(fl.x(), yBot, fl.z());
+        const QVector3D t0(bl.x(), yTop, bl.z()), t1(br.x(), yTop, br.z()),
+                        t2(fr.x(), yTop, fr.z()), t3(fl.x(), yTop, fl.z());
+
+        emitQuad3(mesh, t0, t1, t2, t3, QVector3D(0.0f, 1.0f, 0.0f), 0.0f, 0.0f, 1.0f, 1.0f, capCol);
+        emitQuad3(mesh, b0, b3, b2, b1, QVector3D(0.0f, -1.0f, 0.0f), 0.0f, 0.0f, 1.0f, 1.0f, capCol);
+        emitQuad3(mesh, b1, b2, t2, t1, axisRight, 0.0f, 0.0f, 1.0f, 1.0f, sideCol);
+        emitQuad3(mesh, b3, b0, t0, t3, -axisRight, 0.0f, 0.0f, 1.0f, 1.0f, sideCol);
+        emitQuad3(mesh, b2, b3, t3, t2, axisAlong, 0.0f, 0.0f, 1.0f, 1.0f, sideCol);
+        emitQuad3(mesh, b0, b1, t1, t0, -axisAlong, 0.0f, 0.0f, 1.0f, 1.0f, sideCol);
+    };
+
+    // Compute smooth mitered right-hand lateral vector in 3D XZ at sample vertex idx
+    auto sampleRightOffset = [](const ElevationSystem::WayProfile &wp, int idx) -> QVector3D {
+        const int n = static_cast<int>(wp.samples.size());
+        QVector3D d0(0.0f, 0.0f, 0.0f), d1(0.0f, 0.0f, 0.0f);
+        if (idx > 0) {
+            const float dx = wp.samples[idx].mapX - wp.samples[idx - 1].mapX;
+            const float dz = -(wp.samples[idx].mapY - wp.samples[idx - 1].mapY);
+            const float l = std::hypot(dx, dz);
+            if (l > 1e-4f) d0 = QVector3D(dx / l, 0.0f, dz / l);
+        }
+        if (idx + 1 < n) {
+            const float dx = wp.samples[idx + 1].mapX - wp.samples[idx].mapX;
+            const float dz = -(wp.samples[idx + 1].mapY - wp.samples[idx].mapY);
+            const float l = std::hypot(dx, dz);
+            if (l > 1e-4f) d1 = QVector3D(dx / l, 0.0f, dz / l);
+        }
+        QVector3D t = d0 + d1;
+        if (t.lengthSquared() < 1e-5f) t = (d1.lengthSquared() > 0.0f) ? d1 : d0;
+        t.normalize();
+        const QVector3D rgt(-t.z(), 0.0f, t.x());
+        if (d0.lengthSquared() > 0.0f && d1.lengthSquared() > 0.0f) {
+            const QVector3D r1(-d1.z(), 0.0f, d1.x());
+            const float denom = std::max(0.72f, QVector3D::dotProduct(rgt, r1));
+            return rgt * std::min(1.38f, 1.0f / denom);
+        }
+        return rgt;
+    };
+
+    const auto &profiles = elevation.profiles();
+    for (const auto &seg : tile.elevatedSegs) {
+        const int edgeIdx = seg.first;
+        const int k = seg.second;
+        if (edgeIdx < 0 || edgeIdx >= static_cast<int>(profiles.size())) continue;
+        const ElevationSystem::WayProfile &wp = profiles[edgeIdx];
+        if (k < 0 || k + 1 >= static_cast<int>(wp.samples.size())) continue;
+
+        const ElevationSystem::ProfileSample &a = wp.samples[k];
+        const ElevationSystem::ProfileSample &b = wp.samples[k + 1];
+        const float dx = b.mapX - a.mapX;
+        const float dz = -(b.mapY - a.mapY);
+        const float segLen = std::hypot(dx, dz);
+        if (segLen < 0.05f) continue;
+
+        const float sMid = 0.5f * (a.s + b.s);
+        const bool segInGap = elevation.isInGap(edgeIdx, sMid);
+        const float hw = wp.halfWidth;
+        const QVector3D fwd(dx / segLen, 0.0f, dz / segLen);
+        const QVector3D rSeg(-fwd.z(), 0.0f, fwd.x());
+        const QVector3D rA = sampleRightOffset(wp, k);
+        const QVector3D rB = sampleRightOffset(wp, k + 1);
+
+        const QVector3D centerA(a.mapX, 0.0f, -a.mapY);
+        const QVector3D centerB(b.mapX, 0.0f, -b.mapY);
+
+        if (segInGap) {
+            // Expose clean sheared deck slab caps on open-gap boundaries where adjacent seg is solid
+            if (k > 0 && !elevation.isInGap(edgeIdx, 0.5f * (wp.samples[k - 1].s + a.s)) && a.height > 1.0f) {
+                emitBox3(out.structures, QVector3D(a.mapX, 0.0f, -a.mapY), fwd, rA,
+                         0.25f, hw + 0.55f, std::max(0.0f, a.height - 1.15f), a.height + 0.15f,
+                         soffitSideCol, soffitSideCol);
+            }
+            if (k + 2 < static_cast<int>(wp.samples.size()) &&
+                !elevation.isInGap(edgeIdx, 0.5f * (b.s + wp.samples[k + 2].s)) && b.height > 1.0f) {
+                emitBox3(out.structures, QVector3D(b.mapX, 0.0f, -b.mapY), fwd, rB,
+                         0.25f, hw + 0.55f, std::max(0.0f, b.height - 1.15f), b.height + 0.15f,
+                         soffitSideCol, soffitSideCol);
+            }
+            continue;
+        }
+
+        const float yA = std::max(0.022f, a.height + 0.02f);
+        const float yB = std::max(0.022f, b.height + 0.02f);
+        const float dh = yB - yA;
+        QVector3D slopeN(-fwd.x() * dh, segLen, -fwd.z() * dh);
+        slopeN.normalize();
+
+        // 1. Elevated asphalt roadway surface
+        const QVector3D aL = centerA - rA * hw + QVector3D(0.0f, yA, 0.0f);
+        const QVector3D aR = centerA + rA * hw + QVector3D(0.0f, yA, 0.0f);
+        const QVector3D bR = centerB + rB * hw + QVector3D(0.0f, yB, 0.0f);
+        const QVector3D bL = centerB - rB * hw + QVector3D(0.0f, yB, 0.0f);
+        emitQuad3(out.roadSurface, aL, aR, bR, bL, slopeN,
+                  a.s * 0.5f, -hw * 0.5f, b.s * 0.5f, hw * 0.5f, white);
+
+        // 2. Lane markings (center yellow dashes synced to a.s + white outer edge stripes)
+        const float yMarkA = yA + 0.008f;
+        const float yMarkB = yB + 0.008f;
+        {
+            // Center dashed line (3 m dash, 4 m gap = 7 m cycle)
+            constexpr float kDash = 3.0f;
+            constexpr float kCycle = 7.0f;
+            const float startCycle = std::floor(a.s / kCycle) * kCycle;
+            for (float ds0 = startCycle; ds0 < b.s; ds0 += kCycle) {
+                const float dStart = std::max(ds0, a.s);
+                const float dEnd = std::min(ds0 + kDash, b.s);
+                if (dEnd - dStart < 0.18f) continue;
+                const float f0 = (dStart - a.s) / segLen;
+                const float f1 = (dEnd - a.s) / segLen;
+                const QVector3D p0 = centerA + (centerB - centerA) * f0;
+                const QVector3D p1 = centerA + (centerB - centerA) * f1;
+                const float ym0 = yMarkA + (yMarkB - yMarkA) * f0;
+                const float ym1 = yMarkA + (yMarkB - yMarkA) * f1;
+                const QVector3D r0 = rA + (rB - rA) * f0;
+                const QVector3D r1 = rA + (rB - rA) * f1;
+                emitQuad3(out.laneMarkings,
+                          p0 - r0 * 0.09f + QVector3D(0, ym0, 0),
+                          p0 + r0 * 0.09f + QVector3D(0, ym0, 0),
+                          p1 + r1 * 0.09f + QVector3D(0, ym1, 0),
+                          p1 - r1 * 0.09f + QVector3D(0, ym1, 0),
+                          slopeN, 0.0f, 0.0f, 1.0f, 1.0f, yellowPaint);
+            }
+            const float edgeOff = std::max(0.5f, hw - 0.35f);
+            for (float side : {-1.0f, 1.0f}) {
+                const float inOff = edgeOff - 0.07f;
+                const float outOff = edgeOff + 0.07f;
+                emitQuad3(out.laneMarkings,
+                          centerA + rA * (side * inOff) + QVector3D(0, yMarkA, 0),
+                          centerA + rA * (side * outOff) + QVector3D(0, yMarkA, 0),
+                          centerB + rB * (side * outOff) + QVector3D(0, yMarkB, 0),
+                          centerB + rB * (side * inOff) + QVector3D(0, yMarkB, 0),
+                          slopeN, 0.0f, 0.0f, 1.0f, 1.0f, whitePaint);
+            }
+        }
+
+        const float avgH = 0.5f * (a.height + b.height);
+
+        // 3. Kerbs + 1 m solid parapets on deck & raised ramp sections
+        if (avgH >= 0.06f) {
+            const float kerbTopOffA = (a.height > 0.05f) ? 0.15f : 0.0f;
+            const float kerbTopOffB = (b.height > 0.05f) ? 0.15f : 0.0f;
+            const float kerbOut = hw + 0.32f;
+
+            // Right (+1) and Left (-1) kerbs
+            for (float side : {-1.0f, 1.0f}) {
+                const QVector3D aInBot = centerA + rA * (side * hw) + QVector3D(0, yA, 0);
+                const QVector3D aInTop = centerA + rA * (side * hw) + QVector3D(0, yA + kerbTopOffA, 0);
+                const QVector3D aOutTop = centerA + rA * (side * kerbOut) + QVector3D(0, yA + kerbTopOffA, 0);
+                const QVector3D bInBot = centerB + rB * (side * hw) + QVector3D(0, yB, 0);
+                const QVector3D bInTop = centerB + rB * (side * hw) + QVector3D(0, yB + kerbTopOffB, 0);
+                const QVector3D bOutTop = centerB + rB * (side * kerbOut) + QVector3D(0, yB + kerbTopOffB, 0);
+
+                emitQuad3(out.structures, aInBot, aInTop, bInTop, bInBot, -rSeg * side,
+                          0.0f, 0.0f, 1.0f, 1.0f, kerbSideCol);
+                emitQuad3(out.structures, aInTop, aOutTop, bOutTop, bInTop, slopeN,
+                          0.0f, 0.0f, 1.0f, 1.0f, kerbTopCol);
+
+                const bool wantParapet = (side < 0.0f) ? a.leftParapet : a.rightParapet;
+                if (wantParapet && avgH >= 0.25f) {
+                    const float pIn = hw + 0.22f;
+                    const float pOut = hw + 0.56f;
+                    const float pH = 1.00f;
+                    const QVector3D paIB = centerA + rA * (side * pIn) + QVector3D(0, yA, 0);
+                    const QVector3D paIT = centerA + rA * (side * pIn) + QVector3D(0, yA + pH, 0);
+                    const QVector3D paOT = centerA + rA * (side * pOut) + QVector3D(0, yA + pH, 0);
+                    const QVector3D paOB = centerA + rA * (side * pOut) + QVector3D(0, yA, 0);
+                    const QVector3D pbIB = centerB + rB * (side * pIn) + QVector3D(0, yB, 0);
+                    const QVector3D pbIT = centerB + rB * (side * pIn) + QVector3D(0, yB + pH, 0);
+                    const QVector3D pbOT = centerB + rB * (side * pOut) + QVector3D(0, yB + pH, 0);
+                    const QVector3D pbOB = centerB + rB * (side * pOut) + QVector3D(0, yB, 0);
+
+                    emitQuad3(out.structures, paIB, paIT, pbIT, pbIB, -rSeg * side,
+                              0.0f, 0.0f, 1.0f, 1.0f, parapetWallCol);
+                    emitQuad3(out.structures, paIT, paOT, pbOT, pbIT, slopeN,
+                              0.0f, 0.0f, 1.0f, 1.0f, parapetTopCol);
+                    emitQuad3(out.structures, paOB, pbOB, pbOT, paOT, rSeg * side,
+                              0.0f, 0.0f, 1.0f, 1.0f, parapetWallCol);
+                }
+            }
+        }
+
+        const float outerDeckW = hw + 0.56f;
+
+        // 4. Retaining walls on ramp approaches (< 3.6 m high)
+        if (avgH >= 0.06f && avgH < 3.60f) {
+            const LinearColor &rCol = (k % 2 == 0) ? retainColA : retainColB;
+            constexpr float kGroundEmbedY = -0.15f;
+            for (float side : {-1.0f, 1.0f}) {
+                const QVector3D waBot = centerA + rA * (side * outerDeckW) + QVector3D(0, kGroundEmbedY, 0);
+                const QVector3D waTop = centerA + rA * (side * outerDeckW) + QVector3D(0, yA + 0.02f, 0);
+                const QVector3D wbTop = centerB + rB * (side * outerDeckW) + QVector3D(0, yB + 0.02f, 0);
+                const QVector3D wbBot = centerB + rB * (side * outerDeckW) + QVector3D(0, kGroundEmbedY, 0);
+                emitQuad3(out.structures, waBot, wbBot, wbTop, waTop, rSeg * side,
+                          0.0f, 0.0f, 1.0f, 1.0f, rCol);
+            }
+        }
+
+        // 5. Elevated deck underside soffit & sloped girder cheeks (avgH >= 1.25 m)
+        if (avgH >= 1.25f) {
+            const float soffitYA = std::max(-0.10f, a.height - 1.15f);
+            const float soffitYB = std::max(-0.10f, b.height - 1.15f);
+            const float soffitHalfW = hw * 0.62f;
+
+            const QVector3D aOutL = centerA - rA * outerDeckW + QVector3D(0, yA, 0);
+            const QVector3D aOutR = centerA + rA * outerDeckW + QVector3D(0, yA, 0);
+            const QVector3D bOutL = centerB - rB * outerDeckW + QVector3D(0, yB, 0);
+            const QVector3D bOutR = centerB + rB * outerDeckW + QVector3D(0, yB, 0);
+
+            const QVector3D aBotL = centerA - rA * soffitHalfW + QVector3D(0, soffitYA, 0);
+            const QVector3D aBotR = centerA + rA * soffitHalfW + QVector3D(0, soffitYA, 0);
+            const QVector3D bBotL = centerB - rB * soffitHalfW + QVector3D(0, soffitYB, 0);
+            const QVector3D bBotR = centerB + rB * soffitHalfW + QVector3D(0, soffitYB, 0);
+
+            // Sloped box girder webs + bottom soffit
+            QVector3D leftWebN = QVector3D::crossProduct(bBotL - aOutL, aBotL - aOutL);
+            if (leftWebN.y() > 0.0f) leftWebN = -leftWebN;
+            leftWebN.normalize();
+            emitQuad3(out.structures, aOutL, bOutL, bBotL, aBotL, leftWebN,
+                      0.0f, 0.0f, 1.0f, 1.0f, soffitSideCol);
+
+            QVector3D rightWebN = QVector3D::crossProduct(aBotR - aOutR, bBotR - aOutR);
+            if (rightWebN.y() > 0.0f) rightWebN = -rightWebN;
+            rightWebN.normalize();
+            emitQuad3(out.structures, aOutR, aBotR, bBotR, bOutR, rightWebN,
+                      0.0f, 0.0f, 1.0f, 1.0f, soffitSideCol);
+
+            emitQuad3(out.structures, aBotL, bBotL, bBotR, aBotR, QVector3D(0.0f, -1.0f, 0.0f),
+                      0.0f, 0.0f, 1.0f, 1.0f, soffitBotCol);
+        }
+
+        // 6. Piers every 18 m with crossbeams on elevated spans (>= 3.6 m deck height)
+        if (avgH >= 3.60f) {
+            constexpr float kPierSpacing = 18.0f;
+            for (float sPier = kPierSpacing; sPier < wp.totalLength - 4.0f; sPier += kPierSpacing) {
+                if (sPier < a.s || sPier >= b.s) continue;
+                if (elevation.isInGap(edgeIdx, sPier)) continue;
+
+                const float f = std::clamp((sPier - a.s) / (b.s - a.s), 0.0f, 1.0f);
+                const float pmx = a.mapX + f * (b.mapX - a.mapX);
+                const float pmy = a.mapY + f * (b.mapY - a.mapY);
+                const float ph = a.height + f * (b.height - a.height);
+                const QVector3D pierCenter(pmx, 0.0f, -pmy);
+
+                // Hammerhead crossbeam just below deck soffit
+                const float capTop = ph - 1.12f;
+                const float capBot = ph - 2.02f;
+                emitBox3(out.structures, pierCenter, fwd, rSeg,
+                         0.68f, hw * 0.86f, capBot, capTop, capBeamCol, capBeamCol);
+
+                const float colTop = capBot + 0.05f;
+                const bool centerClear = elevation.isClearForPier(pmx, pmy, 1.9f);
+                if (centerClear && hw < 6.0f) {
+                    emitBox3(out.structures, pierCenter, fwd, rSeg,
+                             0.72f, 0.85f, -0.15f, 0.45f, pierPlinthCol, pierPlinthCol);
+                    emitBox3(out.structures, pierCenter, fwd, rSeg,
+                             0.60f, 0.72f, 0.45f, colTop, pierCol, pierCol);
+                } else {
+                    const float straddleOff = hw * 0.64f;
+                    const float lx = pmx - rSeg.x() * straddleOff;
+                    const float ly = pmy + rSeg.z() * straddleOff; // note worldZ = -mapY
+                    const float rx = pmx + rSeg.x() * straddleOff;
+                    const float ry = pmy - rSeg.z() * straddleOff;
+                    if (elevation.isClearForPier(lx, ly, 1.4f)) {
+                        const QVector3D cL(lx, 0.0f, -ly);
+                        emitBox3(out.structures, cL, fwd, rSeg, 0.55f, 0.55f, -0.15f, 0.45f, pierPlinthCol, pierPlinthCol);
+                        emitBox3(out.structures, cL, fwd, rSeg, 0.48f, 0.48f, 0.45f, colTop, pierCol, pierCol);
+                    }
+                    if (elevation.isClearForPier(rx, ry, 1.4f)) {
+                        const QVector3D cR(rx, 0.0f, -ry);
+                        emitBox3(out.structures, cR, fwd, rSeg, 0.55f, 0.55f, -0.15f, 0.45f, pierPlinthCol, pierPlinthCol);
+                        emitBox3(out.structures, cR, fwd, rSeg, 0.48f, 0.48f, 0.45f, colTop, pierCol, pierCol);
+                    }
+                }
+            }
+        }
+    }
+
+    out.roadSurface.finalizeBounds();
+    out.laneMarkings.finalizeBounds();
+    out.structures.finalizeBounds();
+    return out;
 }
 
 } // namespace GeometryBuilders

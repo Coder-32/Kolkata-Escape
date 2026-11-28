@@ -12,6 +12,7 @@
 #include <vector>
 
 class CampusBuilder;
+class CrashFXSystem;
 class StreetFurniture;
 class TrafficSystem;
 
@@ -39,9 +40,15 @@ class VehicleController : public QObject {
     Q_PROPERTY(float posX READ posX NOTIFY poseChanged)
     Q_PROPERTY(float posY READ posY NOTIFY poseChanged)
     Q_PROPERTY(float posZ READ posZ NOTIFY poseChanged)
+    Q_PROPERTY(float verticalVel READ verticalVel NOTIFY poseChanged)
+    Q_PROPERTY(bool onGround READ onGround NOTIFY poseChanged)
     Q_PROPERTY(float yawDeg READ yawDeg NOTIFY poseChanged)
     Q_PROPERTY(float pitchDeg READ pitchDeg NOTIFY poseChanged)
     Q_PROPERTY(float rollDeg READ rollDeg NOTIFY poseChanged)
+    Q_PROPERTY(float slopePitchDeg READ slopePitchDeg NOTIFY poseChanged)
+    Q_PROPERTY(float slopeRollDeg READ slopeRollDeg NOTIFY poseChanged)
+    Q_PROPERTY(QString currentSurfaceType READ currentSurfaceType NOTIFY poseChanged)
+    Q_PROPERTY(int currentLayer READ currentLayer NOTIFY poseChanged)
     Q_PROPERTY(float steerAngleDeg READ steerAngleDeg NOTIFY poseChanged)
     Q_PROPERTY(float wheelRollDeg READ wheelRollDeg NOTIFY poseChanged)
 
@@ -76,6 +83,28 @@ class VehicleController : public QObject {
     Q_PROPERTY(float brakePedalPitch READ brakePedalPitch NOTIFY drivetrainChanged)
     Q_PROPERTY(float crackLevel READ crackLevel WRITE setCrackLevel NOTIFY crackLevelChanged)
 
+    // Crash Realism: Per-zone damage (0..100), deformation, vignette & feel
+    Q_PROPERTY(float frontDamage READ frontDamage NOTIFY crashStateChanged)
+    Q_PROPERTY(float rearDamage READ rearDamage NOTIFY crashStateChanged)
+    Q_PROPERTY(float leftDamage READ leftDamage NOTIFY crashStateChanged)
+    Q_PROPERTY(float rightDamage READ rightDamage NOTIFY crashStateChanged)
+    Q_PROPERTY(bool engineDead READ engineDead NOTIFY crashStateChanged)
+    Q_PROPERTY(float bonnetPopDeg READ bonnetPopDeg NOTIFY crashStateChanged)
+    Q_PROPERTY(float frontBumperHang READ frontBumperHang NOTIFY crashStateChanged)
+    Q_PROPERTY(float rearBumperHang READ rearBumperHang NOTIFY crashStateChanged)
+    Q_PROPERTY(bool leftHeadlightBroken READ leftHeadlightBroken NOTIFY crashStateChanged)
+    Q_PROPERTY(bool rightHeadlightBroken READ rightHeadlightBroken NOTIFY crashStateChanged)
+    Q_PROPERTY(bool leftTaillightBroken READ leftTaillightBroken NOTIFY crashStateChanged)
+    Q_PROPERTY(bool rightTaillightBroken READ rightTaillightBroken NOTIFY crashStateChanged)
+    Q_PROPERTY(bool leftMirrorBroken READ leftMirrorBroken NOTIFY crashStateChanged)
+    Q_PROPERTY(bool rightMirrorBroken READ rightMirrorBroken NOTIFY crashStateChanged)
+    Q_PROPERTY(bool leftGlassShattered READ leftGlassShattered NOTIFY crashStateChanged)
+    Q_PROPERTY(bool rightGlassShattered READ rightGlassShattered NOTIFY crashStateChanged)
+    Q_PROPERTY(bool rearGlassShattered READ rearGlassShattered NOTIFY crashStateChanged)
+    Q_PROPERTY(float scuffLevel READ scuffLevel NOTIFY crashStateChanged)
+    Q_PROPERTY(float vignetteFlash READ vignetteFlash NOTIFY cockpitMotionChanged)
+    Q_PROPERTY(float damageDifficultyScale READ damageDifficultyScale WRITE setDamageDifficultyScale NOTIFY crashStateChanged)
+
     // Third-person Chase / Cockpit / Hood Camera
     Q_PROPERTY(float camPosX READ camPosX NOTIFY cameraChanged)
     Q_PROPERTY(float camPosY READ camPosY NOTIFY cameraChanged)
@@ -105,6 +134,7 @@ class VehicleController : public QObject {
     Q_PROPERTY(GateController* gateCtrl READ gateController CONSTANT)
     Q_PROPERTY(QString lastHitObject READ lastHitObject NOTIFY lastHitChanged)
     Q_PROPERTY(float lastHitImpulse READ lastHitImpulse NOTIFY lastHitChanged)
+    Q_PROPERTY(float lastLandingImpactMs READ lastLandingImpactMs NOTIFY lastHitChanged)
 
     // Diagnostics & Performance
     Q_PROPERTY(float physicsStepTimeMs READ physicsStepTimeMs NOTIFY statsChanged)
@@ -127,7 +157,7 @@ public:
 
     explicit VehicleController(QObject *parent = nullptr);
 
-    void initialize(const MapLoader *loader, const StreetFurniture *furniture, TrafficSystem *traffic);
+    void initialize(const MapLoader *loader, StreetFurniture *furniture, TrafficSystem *traffic, CrashFXSystem *crashFx = nullptr);
 
     // QML-invokable controls
     Q_INVOKABLE void update(float frameDt, bool lookBehind);
@@ -143,9 +173,13 @@ public:
     Q_INVOKABLE void toggleManualTransmission();
     Q_INVOKABLE void shiftGear(int direction); // +1 up, -1 down
     Q_INVOKABLE void resetToRoad();
+    Q_INVOKABLE void teleportToNearestFlyoverEntry();
+    Q_INVOKABLE void openTestGapHere();
+    Q_INVOKABLE void clearTestGaps();
     Q_INVOKABLE void runDebugCollisionTest();
     Q_INVOKABLE void runHeadingSanityTest();
     Q_INVOKABLE void runCockpitCameraTest();
+    Q_INVOKABLE void runElevationFlyoverTest();
     Q_INVOKABLE void addMouseOrbit(float dYaw, float dPitch);
     Q_INVOKABLE void resetChaseCamera();
     Q_INVOKABLE void resetMaxCamOffset();
@@ -157,7 +191,17 @@ public:
     Q_INVOKABLE void addCockpitMouseLook(float dYaw, float dPitch);
     Q_INVOKABLE void shake(float intensity);
     Q_INVOKABLE void jitter(float intensity);
+    Q_INVOKABLE void applyEmpBounce(float dirX, float dirZ, float impulseSpeedMs, float disableSec);
+    Q_INVOKABLE void applyBarrierDent();
+    Q_INVOKABLE void applyTrainCrash();
+    Q_INVOKABLE bool isEmpDisabled() const { return m_empDisableTimer > 0.0f; }
     Q_INVOKABLE void setCrackLevel(float level);
+    Q_INVOKABLE void repairVehicle();
+    Q_INVOKABLE void teleportToPose(float x, float y, float z, float yawDeg);
+    Q_INVOKABLE void setHealthAndZones(float health, float frontDmg, float rearDmg, float leftDmg, float rightDmg);
+    Q_INVOKABLE void applyEasyRegen(float dt);
+    Q_INVOKABLE void printZoneDamageDebug();
+    Q_INVOKABLE void setDamageDifficultyScale(float scale);
     Q_INVOKABLE QString cockpitDiagnosisReport() const;
 
     GateController *gateController() { return &m_gateCtrl; }
@@ -170,9 +214,16 @@ public:
     float posX() const { return m_x; }
     float posY() const { return m_y; }
     float posZ() const { return m_z; }
+    float verticalVel() const { return m_vy; }
+    bool onGround() const { return m_onGround; }
     float yawDeg() const { return m_yawDeg; }
     float pitchDeg() const { return m_pitchDeg; }
     float rollDeg() const { return m_rollDeg; }
+    float slopePitchDeg() const { return m_slopePitchDeg; }
+    float slopeRollDeg() const { return m_slopeRollDeg; }
+    QString currentSurfaceType() const { return m_surfaceType; }
+    int currentLayer() const { return m_currentLayer; }
+    float lastLandingImpactMs() const { return m_lastLandingImpactMs; }
     float steerAngleDeg() const { return m_steerDeg; }
     float wheelRollDeg() const { return m_wheelRollDeg; }
 
@@ -204,7 +255,7 @@ public:
     // Camera Mode & Cockpit Getters
     int cameraMode() const { return static_cast<int>(m_cameraMode); }
     QString cameraModeName() const;
-    float steeringWheelAngleDeg() const { return m_steerVal * 450.0f; }
+    float steeringWheelAngleDeg() const { return m_steerVal * 450.0f + m_steerYankDeg; }
     float headYaw() const { return m_headYaw; }
     float headPitch() const { return m_headPitch; }
     float cockpitShakeX() const { return m_cockpitShakeX; }
@@ -218,6 +269,29 @@ public:
     float accelPedalPitch() const { return m_throttleVal * 18.0f; }
     float brakePedalPitch() const { return m_brakeVal * 20.0f; }
     float crackLevel() const { return m_crackLevel; }
+    float frontDamage() const { return m_zoneDamage[0]; }
+    float rearDamage() const { return m_zoneDamage[1]; }
+    float leftDamage() const { return m_zoneDamage[2]; }
+    float rightDamage() const { return m_zoneDamage[3]; }
+    bool engineDead() const { return m_health <= 0.01f; }
+    float bonnetPopDeg() const { return m_bonnetPopDeg; }
+    float frontBumperHang() const { return m_frontBumperHang; }
+    float rearBumperHang() const { return m_rearBumperHang; }
+    bool leftHeadlightBroken() const { return m_leftHeadlightBroken; }
+    bool rightHeadlightBroken() const { return m_rightHeadlightBroken; }
+    bool leftTaillightBroken() const { return m_leftTaillightBroken; }
+    bool rightTaillightBroken() const { return m_rightTaillightBroken; }
+    bool leftMirrorBroken() const { return m_leftMirrorBroken; }
+    bool rightMirrorBroken() const { return m_rightMirrorBroken; }
+    bool leftGlassShattered() const { return m_leftGlassShattered; }
+    bool rightGlassShattered() const { return m_rightGlassShattered; }
+    bool rearGlassShattered() const { return m_rearGlassShattered; }
+    float scuffLevel() const { return m_scuffLevel; }
+    float vignetteFlash() const { return m_vignetteFlash; }
+    float damageDifficultyScale() const { return m_damageDifficultyScale; }
+    float fovPunchDeg() const { return m_fovPunchDeg; }
+    float hitStopRemainingSec() const { return m_hitStopTimer; }
+    const std::vector<CollisionEvent> &collisionHistory() const { return m_collisionHistory; }
 
     float camPosX() const { return m_camX; }
     float camPosY() const { return m_camY; }
@@ -241,14 +315,19 @@ signals:
     void headLookChanged();
     void cockpitMotionChanged();
     void crackLevelChanged();
+    void crashStateChanged();
+    void audioEventRequested(const QString &eventName, float intensity);
     void inputChanged();
     void statsChanged();
     void debugReportChanged();
     void lastHitChanged();
+    void landed(float impactSpeedMs);
+    void vehicleDestroyed();
 
 private:
     struct StaticProp {
         float x;
+        float y = 0.0f;
         float z;
         float radius;
         QString name;
@@ -266,8 +345,10 @@ private:
     void updateEngineAndGearbox(float dt, float forwardSpeed);
     void resolveCollisions(float dt);
     void resolveStaticSegments(float dt);
+    void resolveParapetSegments(float dt);
     void resolvePropCircles(float dt);
     void resolveTrafficVehicles(float dt);
+    void resolveBreakableProps(float dt);
     void updateChaseCamera(float dt, bool lookBehind);
     void updateFirstPersonCamera(float dt);
     void updateHoodCamera(float dt);
@@ -275,11 +356,14 @@ private:
     void applyContactImpulse(const QPointF &contactPt, const QPointF &norm,
                              float obsMass, float obsInertia, const QPointF &obsVel, float obsYawRate,
                              const QString &obsType, const QString &obsName, float restitution, float friction);
+    void applyImpactDamageAndFX(const CollisionEvent &ev, float normalSpdKmh, float tangentSpdKmh,
+                                float localLong, float localLat);
 
     // World references
     const MapLoader *m_loader = nullptr;
-    const StreetFurniture *m_furniture = nullptr;
+    StreetFurniture *m_furniture = nullptr;
     TrafficSystem *m_traffic = nullptr;
+    CrashFXSystem *m_crashFx = nullptr;
 
     // Static obstacles
     std::vector<StaticProp> m_staticProps;
@@ -293,11 +377,13 @@ private:
     float m_gridMinX = -2500.0f;
     float m_gridMinZ = -2500.0f;
 
-    // Vehicle state (Ground plane: X, Z; Yaw around Y)
+    // Vehicle state (Ground & Elevation: X, Y, Z; Yaw around Y)
     // Drivable southbound lane on Raja S.C. Mullick Road near JU Gate 3
     float m_x = -138.4f;
     float m_y = 0.0f;
     float m_z = -174.0f;
+    float m_vy = 0.0f;
+    bool m_onGround = true;
     float m_yawDeg = -158.8f;
 
     float m_vx = 0.0f;
@@ -308,6 +394,13 @@ private:
     float m_wheelRollDeg = 0.0f;
     float m_pitchDeg = 0.0f;
     float m_rollDeg = 0.0f;
+    float m_slopePitchDeg = 0.0f;
+    float m_slopeRollDeg = 0.0f;
+    QString m_surfaceType = QStringLiteral("Ground");
+    int m_currentLayer = 0;
+    float m_lastLandingImpactMs = 0.0f;
+    bool m_lastInOpenGap = false;
+    bool m_suppressCollisionLogs = false;
 
     // Suspension height & kerb bump
     float m_suspensionBump = 0.0f;
@@ -376,5 +469,31 @@ private:
     float m_smoothedSpeedKmh = 0.0f;
     float m_smoothedRpm = 900.0f;
     float m_crackLevel = 0.0f;
+
+    // Crash Realism state
+    float m_zoneDamage[4] = {0.0f, 0.0f, 0.0f, 0.0f}; // 0:Front, 1:Rear, 2:Left, 3:Right
+    float m_damageDifficultyScale = 1.0f;              // Easy 0.5, Normal 1.0, Hard 1.5
+    float m_bonnetPopDeg = 0.0f;
+    float m_frontBumperHang = 0.0f;
+    float m_rearBumperHang = 0.0f;
+    bool m_leftHeadlightBroken = false;
+    bool m_rightHeadlightBroken = false;
+    bool m_leftTaillightBroken = false;
+    bool m_rightTaillightBroken = false;
+    bool m_leftMirrorBroken = false;
+    bool m_rightMirrorBroken = false;
+    bool m_leftGlassShattered = false;
+    bool m_rightGlassShattered = false;
+    bool m_rearGlassShattered = false;
+    float m_scuffLevel = 0.0f;
+    float m_vignetteFlash = 0.0f;
+    float m_fovPunchDeg = 0.0f;
+    float m_hitStopTimer = 0.0f;
+    float m_steerYankDeg = 0.0f;
+    float m_smokeAccum = 0.0f;
+    float m_skidAccum = 0.0f;
+    float m_scrapeLogCooldown = 0.0f;
+    float m_empDisableTimer = 0.0f;
+    bool m_f6ZoneDebug = true;
 };
 

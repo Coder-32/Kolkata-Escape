@@ -217,6 +217,10 @@ bool MapData::loadData(QWidget *parentWindow) {
         edge.maxspeed = e["maxspeed"].isNull() ? QString() : e["maxspeed"].toString();
         edge.bridge = e["bridge"].toBool(false);
         edge.tunnel = e["tunnel"].toBool(false);
+        if (e.contains("layer") && !e["layer"].isNull()) {
+            edge.hasLayer = true;
+            edge.layer = e["layer"].toInt(0);
+        }
         edge.length = static_cast<float>(e["length"].toDouble(0.0));
         edge.points = parseFlatPoints(e["pts"].toArray());
         edge.bounds = computePointsBounds(edge.points);
@@ -293,6 +297,12 @@ bool MapData::loadData(QWidget *parentWindow) {
         Railway r;
         r.kind = rl["kind"].toString();
         r.name = rl["name"].isNull() ? QString() : rl["name"].toString();
+        r.bridge = rl["bridge"].toBool(false);
+        r.tunnel = rl["tunnel"].toBool(false);
+        if (rl.contains("layer") && !rl["layer"].isNull()) {
+            r.hasLayer = true;
+            r.layer = rl["layer"].toInt(0);
+        }
         r.points = parseFlatPoints(rl["pts"].toArray());
         r.bounds = computePointsBounds(r.points);
         if (r.points.size() >= 2) {

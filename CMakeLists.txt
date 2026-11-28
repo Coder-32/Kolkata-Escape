@@ -15,6 +15,8 @@ qt_add_executable(KolkataEscape
     src/main.cpp
     src/MapData.h
     src/MapData.cpp
+    src/ElevationSystem.h
+    src/ElevationSystem.cpp
     src/MapLoader.h
     src/MapLoader.cpp
     src/TextureGenerator.h
@@ -27,12 +29,52 @@ qt_add_executable(KolkataEscape
     src/TileBuilder.cpp
     src/LandmarkBuilder.h
     src/LandmarkBuilder.cpp
+    src/LandmarkAudit.h
+    src/LandmarkAudit.cpp
     src/CampusBuilder.h
     src/CampusBuilder.cpp
+    src/MissionSystem.h
+    src/MissionSystem.cpp
+    src/CheckpointSystem.h
+    src/CheckpointSystem.cpp
+    src/DialogueSystem.h
+    src/DialogueSystem.cpp
+    src/CutsceneSystem.h
+    src/CutsceneSystem.cpp
+    src/EventScheduler.h
+    src/EventScheduler.cpp
+    src/Minimap.h
+    src/Minimap.cpp
     src/StreetFurniture.h
     src/StreetFurniture.cpp
     src/TrafficSystem.h
     src/TrafficSystem.cpp
+    src/CrashFXSystem.h
+    src/CrashFXSystem.cpp
+    src/GameManager.h
+    src/GameManager.cpp
+    src/CinematicPlayer.h
+    src/CinematicPlayer.cpp
+    src/StorySlidePlayer.h
+    src/StorySlidePlayer.cpp
+    src/IncidentPlayer.h
+    src/IncidentPlayer.cpp
+    src/InputRouter.h
+    src/InputRouter.cpp
+    src/MarkerVisibility.h
+    src/MarkerVisibility.cpp
+    src/VfxSystem.h
+    src/VfxSystem.cpp
+    src/AlienFleet.h
+    src/AlienFleet.cpp
+    src/RailwaySystem.h
+    src/RailwaySystem.cpp
+    src/InvasionDirector.h
+    src/InvasionDirector.cpp
+    src/DamageStateSystem.h
+    src/DamageStateSystem.cpp
+    src/Act0System.h
+    src/Act0System.cpp
     src/CarModelGeometry.h
     src/CarModelGeometry.cpp
     src/GateController.h
@@ -52,6 +94,12 @@ set_source_files_properties(qml/CarVisualModel.qml PROPERTIES
 set_source_files_properties(qml/CockpitVisualModel.qml PROPERTIES
     QT_RESOURCE_ALIAS CockpitVisualModel.qml
 )
+set_source_files_properties(qml/Minimap.qml PROPERTIES
+    QT_RESOURCE_ALIAS Minimap.qml
+)
+set_source_files_properties(qml/MenuScreens.qml PROPERTIES
+    QT_RESOURCE_ALIAS MenuScreens.qml
+)
 set_source_files_properties(qml/ground.frag PROPERTIES
     QT_RESOURCE_ALIAS ground.frag
 )
@@ -61,6 +109,15 @@ set_source_files_properties(qml/facade.frag PROPERTIES
 set_source_files_properties(qml/shopfront.frag PROPERTIES
     QT_RESOURCE_ALIAS shopfront.frag
 )
+set_source_files_properties(qml/pickup_zone.frag PROPERTIES
+    QT_RESOURCE_ALIAS pickup_zone.frag
+)
+set_source_files_properties(qml/vfx_soft_particle.frag PROPERTIES
+    QT_RESOURCE_ALIAS vfx_soft_particle.frag
+)
+set_source_files_properties(qml/vfx_veil.frag PROPERTIES
+    QT_RESOURCE_ALIAS vfx_veil.frag
+)
 
 qt_add_qml_module(KolkataEscape
     URI KolkataEscape
@@ -69,10 +126,15 @@ qt_add_qml_module(KolkataEscape
         qml/Scene.qml
         qml/CarVisualModel.qml
         qml/CockpitVisualModel.qml
+        qml/Minimap.qml
+        qml/MenuScreens.qml
     RESOURCES
         qml/ground.frag
         qml/facade.frag
         qml/shopfront.frag
+        qml/pickup_zone.frag
+        qml/vfx_soft_particle.frag
+        qml/vfx_veil.frag
 )
 
 target_include_directories(KolkataEscape PRIVATE

@@ -22,6 +22,16 @@ Node {
     readonly property var activeCtrl: controller ? controller : (typeof vehicleCtrl !== "undefined" ? vehicleCtrl : null)
     property int cameraMode: activeCtrl ? activeCtrl.cameraMode : 0
 
+    // Crash Realism deformation state (driven by VehicleController)
+    readonly property real frontDmg: activeCtrl ? (activeCtrl.frontDamage / 100.0) : 0.0
+    readonly property real rearDmg: activeCtrl ? (activeCtrl.rearDamage / 100.0) : 0.0
+    readonly property real leftDmg: activeCtrl ? (activeCtrl.leftDamage / 100.0) : 0.0
+    readonly property real rightDmg: activeCtrl ? (activeCtrl.rightDamage / 100.0) : 0.0
+    readonly property real bonnetPopDeg: activeCtrl ? activeCtrl.bonnetPopDeg : 0.0
+    readonly property real frontBumperHang: activeCtrl ? activeCtrl.frontBumperHang : 0.0
+    readonly property real rearBumperHang: activeCtrl ? activeCtrl.rearBumperHang : 0.0
+    readonly property real scuffLvl: activeCtrl ? activeCtrl.scuffLevel : 0.0
+
     // Dial & display textures / materials from Scene
     property PrincipledMaterial speedoDialMat: null
     property PrincipledMaterial tachoDialMat: null
@@ -60,8 +70,8 @@ Node {
 
     // --- Materials (Mode 1: Normal Realistic PBR) ---
     readonly property PrincipledMaterial paintMat: PrincipledMaterial {
-        baseColor: "#d62828" // Bright red paint
-        roughness: 0.35
+        baseColor: Qt.rgba(0.84 - carRoot.scuffLvl * 0.25, 0.16 - carRoot.scuffLvl * 0.05, 0.16 - carRoot.scuffLvl * 0.05, 1.0) // Bright red paint, darkens with wall scuffs
+        roughness: 0.35 + carRoot.scuffLvl * 0.40
         metalness: 0.06
         clearcoatAmount: 0.35
         clearcoatRoughnessAmount: 0.15
@@ -214,8 +224,10 @@ Node {
             visible: carRoot.showExteriorBody
             Model {
                 id: lowerBodyModel
-                position: Qt.vector3d(0, 0.42, 0)
-                scale: Qt.vector3d(0.0180, 0.0055, 0.0400) // #Cube scaled 1.8 x 0.55 x 4.0 m
+                position: Qt.vector3d((carRoot.leftDmg - carRoot.rightDmg) * 0.08, 0.42, (carRoot.frontDmg - carRoot.rearDmg) * 0.14)
+                scale: Qt.vector3d(0.0180 * (1.0 - (carRoot.leftDmg + carRoot.rightDmg) * 0.07),
+                                   0.0055,
+                                   0.0400 * (1.0 - (carRoot.frontDmg + carRoot.rearDmg) * 0.08)) // Crumples inward up to ~0.32m
                 source: "#Cube"
                 materials: [selectMat(paintMat, partBodyMat)]
                 castsShadows: carRoot.castsShadows
@@ -241,12 +253,15 @@ Node {
             id: cabinPanelNode
             visible: carRoot.showExteriorBody
 
-            // Left side door / panel node (green in mode 3)
+            // Left side door / panel node (green in mode 3, dents inward on left impact)
             Node {
                 id: leftPanelNode
+                position: Qt.vector3d(carRoot.leftDmg * 0.24, -carRoot.leftDmg * 0.03, 0)
+                eulerRotation.z: -carRoot.leftDmg * 11.0
+                eulerRotation.y: carRoot.leftDmg * 6.0
                 Model {
                     position: Qt.vector3d(-0.785, 0.76, 0.18)
-                    scale: Qt.vector3d(0.0005, 0.0028, 0.0190)
+                    scale: Qt.vector3d(0.0005, 0.0028 * (1.0 - carRoot.leftDmg * 0.14), 0.0190 * (1.0 - carRoot.leftDmg * 0.08))
                     source: "#Cube"
                     materials: [selectMat(paintMat, partDoorsMat)]
                     castsShadows: carRoot.castsShadows
@@ -254,12 +269,15 @@ Node {
                 }
             }
 
-            // Right side door / panel node (green in mode 3)
+            // Right side door / panel node (green in mode 3, dents inward on right impact)
             Node {
                 id: rightPanelNode
+                position: Qt.vector3d(-carRoot.rightDmg * 0.24, -carRoot.rightDmg * 0.03, 0)
+                eulerRotation.z: carRoot.rightDmg * 11.0
+                eulerRotation.y: -carRoot.rightDmg * 6.0
                 Model {
                     position: Qt.vector3d(0.785, 0.76, 0.18)
-                    scale: Qt.vector3d(0.0005, 0.0028, 0.0190)
+                    scale: Qt.vector3d(0.0005, 0.0028 * (1.0 - carRoot.rightDmg * 0.14), 0.0190 * (1.0 - carRoot.rightDmg * 0.08))
                     source: "#Cube"
                     materials: [selectMat(paintMat, partDoorsMat)]
                     castsShadows: carRoot.castsShadows
@@ -305,9 +323,10 @@ Node {
                 receivesShadows: true
             }
 
-            // Rear window (sloped, facing rear +Z)
+            // Rear window (sloped, facing rear +Z, shatters on severe rear hit)
             Model {
                 id: rearWindowModel
+                visible: !(carRoot.activeCtrl && carRoot.activeCtrl.rearGlassShattered)
                 position: Qt.vector3d(0, 0.88, 1.12)
                 eulerRotation.x: -28.0
                 scale: Qt.vector3d(0.0145, 0.0042, 0.0004)
@@ -317,9 +336,10 @@ Node {
                 receivesShadows: true
             }
 
-            // Left side windows (inset tinted glass)
+            // Left side windows (inset tinted glass, shatters on severe left hit)
             Model {
                 id: leftWindowModel
+                visible: !(carRoot.activeCtrl && carRoot.activeCtrl.leftGlassShattered)
                 position: Qt.vector3d(-0.785, 0.89, 0.18)
                 scale: Qt.vector3d(0.0004, 0.0036, 0.0182)
                 source: "#Cube"
@@ -328,9 +348,10 @@ Node {
                 receivesShadows: true
             }
 
-            // Right side windows (inset tinted glass)
+            // Right side windows (inset tinted glass, shatters on severe right hit)
             Model {
                 id: rightWindowModel
+                visible: !(carRoot.activeCtrl && carRoot.activeCtrl.rightGlassShattered)
                 position: Qt.vector3d(0.785, 0.89, 0.18)
                 scale: Qt.vector3d(0.0004, 0.0036, 0.0182)
                 source: "#Cube"
@@ -340,16 +361,19 @@ Node {
             }
         }
 
-        // 3. BONNET & REAR PANELS (Thin cubes with slight slopes)
-        // Bonnet panel node (orange in mode 3)
+        // 3. BONNET & REAR PANELS (Thin cubes with slight slopes + dent/pop deformation)
+        // Bonnet panel node (orange in mode 3; crumples & pops open on severe front hits)
         Node {
             id: bonnetPanelNode
             visible: carRoot.showExteriorBody
+            position: Qt.vector3d(0, 0.69, -0.82)
+            eulerRotation.x: -carRoot.bonnetPopDeg
+            eulerRotation.z: (carRoot.leftDmg - carRoot.rightDmg) * 4.5
             Model {
                 id: bonnetModel
-                position: Qt.vector3d(0, 0.69, -1.35)
-                eulerRotation.x: 4.2 // slight forward slope down toward front nose
-                scale: Qt.vector3d(0.0170, 0.0006, 0.0108)
+                position: Qt.vector3d(0, 0.0, -0.53 + carRoot.frontDmg * 0.16)
+                eulerRotation.x: 4.2 - carRoot.frontDmg * 8.0
+                scale: Qt.vector3d(0.0170, 0.0006, 0.0108 * (1.0 - carRoot.frontDmg * 0.22))
                 source: "#Cube"
                 materials: [selectMat(paintMat, partBonnetMat)]
                 castsShadows: carRoot.castsShadows
@@ -357,15 +381,17 @@ Node {
             }
         }
 
-        // Rear panel node (purple in mode 3)
+        // Rear panel node (purple in mode 3; crumples inward on rear hits)
         Node {
             id: rearPanelNode
             visible: carRoot.showExteriorBody
+            position: Qt.vector3d(0, carRoot.rearDmg * 0.05, -carRoot.rearDmg * 0.18)
+            eulerRotation.x: carRoot.rearDmg * 10.0
             Model {
                 id: rearHatchModel
                 position: Qt.vector3d(0, 0.82, 1.48)
                 eulerRotation.x: -30.0 // sloped hatchback rear panel down to bumper
-                scale: Qt.vector3d(0.0156, 0.0006, 0.0086)
+                scale: Qt.vector3d(0.0156, 0.0006, 0.0086 * (1.0 - carRoot.rearDmg * 0.18))
                 source: "#Cube"
                 materials: [selectMat(paintMat, partRearMat)]
                 castsShadows: carRoot.castsShadows
@@ -373,10 +399,13 @@ Node {
             }
         }
 
-        // 4. BUMPERS (Yellow in mode 3, with black trim strips)
+        // 4. BUMPERS (Yellow in mode 3, with black trim strips; hangs or detaches on hits)
         Node {
             id: frontBumperNode
-            visible: carRoot.showExteriorBody
+            visible: carRoot.showExteriorBody && carRoot.frontBumperHang < 1.0
+            position: Qt.vector3d(0, -carRoot.frontBumperHang * 0.14, carRoot.frontDmg * 0.22)
+            eulerRotation.z: carRoot.frontBumperHang * 9.5
+            eulerRotation.x: -carRoot.frontBumperHang * 12.0
             // Front bumper
             Model {
                 position: Qt.vector3d(0, 0.28, -2.00)
@@ -411,7 +440,10 @@ Node {
 
         Node {
             id: rearBumperNode
-            visible: carRoot.showExteriorBody
+            visible: carRoot.showExteriorBody && carRoot.rearBumperHang < 1.0
+            position: Qt.vector3d(0, -carRoot.rearBumperHang * 0.14, -carRoot.rearDmg * 0.22)
+            eulerRotation.z: -carRoot.rearBumperHang * 9.5
+            eulerRotation.x: carRoot.rearBumperHang * 12.0
             // Rear bumper
             Model {
                 position: Qt.vector3d(0, 0.28, 2.00)
@@ -448,42 +480,47 @@ Node {
             id: exteriorLightsNode
             visible: carRoot.showExteriorBody
 
-            // Headlights: 2 white emissive cubes at FRONT (-Z)
+            // Headlights: 2 white emissive cubes at FRONT (-Z; break on front hits)
             Model {
-                position: Qt.vector3d(-0.64, 0.56, -2.005)
+                visible: !(carRoot.activeCtrl && carRoot.activeCtrl.leftHeadlightBroken)
+                position: Qt.vector3d(-0.64, 0.56, -2.005 + carRoot.frontDmg * 0.18)
                 scale: Qt.vector3d(0.0028, 0.0014, 0.0006)
                 source: "#Cube"
                 materials: [headlightMat]
             }
             Model {
-                position: Qt.vector3d(0.64, 0.56, -2.005)
+                visible: !(carRoot.activeCtrl && carRoot.activeCtrl.rightHeadlightBroken)
+                position: Qt.vector3d(0.64, 0.56, -2.005 + carRoot.frontDmg * 0.18)
                 scale: Qt.vector3d(0.0028, 0.0014, 0.0006)
                 source: "#Cube"
                 materials: [headlightMat]
             }
 
-            // Tail lights: 2 red emissive cubes at REAR (+Z, visible from chase camera)
+            // Tail lights: 2 red emissive cubes at REAR (+Z, break on rear hits)
             Model {
-                position: Qt.vector3d(-0.64, 0.62, 2.005)
+                visible: !(carRoot.activeCtrl && carRoot.activeCtrl.leftTaillightBroken)
+                position: Qt.vector3d(-0.64, 0.62, 2.005 - carRoot.rearDmg * 0.18)
                 scale: Qt.vector3d(0.0028, 0.0014, 0.0006)
                 source: "#Cube"
                 materials: [taillightMat]
             }
             Model {
-                position: Qt.vector3d(0.64, 0.62, 2.005)
+                visible: !(carRoot.activeCtrl && carRoot.activeCtrl.rightTaillightBroken)
+                position: Qt.vector3d(0.64, 0.62, 2.005 - carRoot.rearDmg * 0.18)
                 scale: Qt.vector3d(0.0028, 0.0014, 0.0006)
                 source: "#Cube"
                 materials: [taillightMat]
             }
         }
 
-        // 6. SIDE MIRRORS (Kept visible in all modes, including first-person cockpit!)
+        // 6. SIDE MIRRORS (Kept visible in all modes, snap off on side impacts!)
         Node {
             id: sideMirrorsNode
             visible: true
 
             // Left side mirror
             Node {
+                visible: !(carRoot.activeCtrl && carRoot.activeCtrl.leftMirrorBroken)
                 position: Qt.vector3d(-0.94, 0.78, -0.68)
                 Model {
                     scale: Qt.vector3d(0.0018, 0.0010, 0.0014)
@@ -499,6 +536,7 @@ Node {
             }
             // Right side mirror
             Node {
+                visible: !(carRoot.activeCtrl && carRoot.activeCtrl.rightMirrorBroken)
                 position: Qt.vector3d(0.94, 0.78, -0.68)
                 Model {
                     scale: Qt.vector3d(0.0018, 0.0010, 0.0014)

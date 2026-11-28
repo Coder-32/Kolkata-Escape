@@ -1,4 +1,5 @@
 #include "TrafficSystem.h"
+#include "RailwaySystem.h"
 
 #include <QDebug>
 #include <QJSEngine>
@@ -222,6 +223,7 @@ void TrafficSystem::buildUnitMeshes() {
 void TrafficSystem::buildRoadGraph() {
     if (!m_loader) return;
     const MapData &data = m_loader->mapData();
+    const ElevationSystem &elev = m_loader->elevationSystem();
     const auto &edges = data.edges();
     const auto &sigPoints = data.trafficSignals();
     const auto &grid = data.grid();
@@ -231,8 +233,10 @@ void TrafficSystem::buildRoadGraph() {
 
     for (int ei = 0; ei < edges.size(); ++ei) {
         const RoadEdge &re = edges[ei];
-        if (re.bridge || re.tunnel || re.points.size() < 2) continue;
-        if (re.highwayType != HighwayType::MotorwayTrunk &&
+        if (re.tunnel || re.points.size() < 2) continue;
+        const bool isElevEdge = elev.isElevatedOrRampEdge(ei);
+        if (!isElevEdge &&
+            re.highwayType != HighwayType::MotorwayTrunk &&
             re.highwayType != HighwayType::Primary &&
             re.highwayType != HighwayType::Secondary &&
             re.highwayType != HighwayType::Tertiary) {
@@ -246,6 +250,7 @@ void TrafficSystem::buildRoadGraph() {
         arc.halfWidth = edgeWidth(re) * 0.5f;
         arc.highwayType = re.highwayType;
         arc.oneway = re.oneway;
+        arc.elevated = isElevEdge;
 
         arc.cumDist.resize(re.points.size(), 0.0f);
         for (int i = 1; i < re.points.size(); ++i) {
@@ -256,12 +261,18 @@ void TrafficSystem::buildRoadGraph() {
         arc.length = arc.cumDist.back();
         if (arc.length < 4.0f) continue;
 
+        arc.startHeight = isElevEdge ? elev.edgeHeightAt(ei, 0.0f) : 0.0f;
+        arc.endHeight = isElevEdge ? elev.edgeHeightAt(ei, arc.length) : 0.0f;
+
         arc.midPoint = re.points[re.points.size() / 2];
         switch (re.highwayType) {
         case HighwayType::MotorwayTrunk: arc.priorityWeight = 3.5f; break;
         case HighwayType::Primary:       arc.priorityWeight = 3.0f; break;
         case HighwayType::Secondary:     arc.priorityWeight = 2.0f; break;
         default:                         arc.priorityWeight = 1.0f; break;
+        }
+        if (arc.elevated) {
+            arc.priorityWeight *= 0.35f; // Lower traffic density on flyovers
         }
 
         // Check signal nodes near both endpoints (within 24 m)
@@ -286,8 +297,8 @@ void TrafficSystem::buildRoadGraph() {
         checkEndSignal(re.points.front(), re.points[1], arc.endSignal[0], arc.endNS[0]);
         checkEndSignal(re.points.back(), re.points[re.points.size() - 2], arc.endSignal[1], arc.endNS[1]);
 
-        // Pre-validate clean pedestrian sidewalk sides on arcs >= 16 m (never overlap crossing roads or buildings)
-        if (arc.length >= 16.0f && !re.bridge) {
+        // Pre-validate clean pedestrian sidewalk sides on ground arcs >= 16 m (never on flyovers/bridges)
+        if (arc.length >= 16.0f && !re.bridge && !arc.elevated) {
             const auto &buildings = data.buildings();
             const int midPtIdx = re.points.size() / 2;
             const QPointF pA = re.points[std::max(0, midPtIdx - 1)];
@@ -474,6 +485,35 @@ bool TrafficSystem::sampleArc(int arcIdx, int dir, float s, float lateralLeft,
     return false;
 }
 
+void TrafficSystem::sampleArcElevation(int arcIdx, int dir, float s, float &outY, float &outPitchDeg) const {
+    if (!m_loader || arcIdx < 0 || arcIdx >= static_cast<int>(m_arcs.size())) {
+        outY = 0.025f;
+        outPitchDeg = 0.0f;
+        return;
+    }
+    const RoadArc &arc = m_arcs[arcIdx];
+    if (!arc.elevated) {
+        outY = 0.025f;
+        outPitchDeg = 0.0f;
+        return;
+    }
+    const ElevationSystem &elev = m_loader->elevationSystem();
+    const float h = elev.edgeHeightAt(arc.edgeIndex, s);
+    outY = std::max(0.025f, h + 0.025f);
+    const float ds = 1.5f;
+    const float sPrev = std::clamp(s - ds * static_cast<float>(dir), 0.0f, arc.length);
+    const float sNext = std::clamp(s + ds * static_cast<float>(dir), 0.0f, arc.length);
+    const float span = std::abs(sNext - sPrev);
+    if (span > 0.2f) {
+        const float hPrev = elev.edgeHeightAt(arc.edgeIndex, sPrev);
+        const float hNext = elev.edgeHeightAt(arc.edgeIndex, sNext);
+        // Model forward +Z: negative X rotation pitches nose up when ascending
+        outPitchDeg = -std::atan2(hNext - hPrev, span) * 180.0f / kPi;
+    } else {
+        outPitchDeg = 0.0f;
+    }
+}
+
 int TrafficSystem::pickNextArc(int curArcIdx, int dir, uint32_t &rng) const {
     if (curArcIdx < 0 || curArcIdx >= static_cast<int>(m_arcs.size())) return -1;
     const RoadArc &cur = m_arcs[curArcIdx];
@@ -489,12 +529,15 @@ int TrafficSystem::pickNextArc(int curArcIdx, int dir, uint32_t &rng) const {
     const float iux = static_cast<float>(inVec.x()) / inLen;
     const float iuy = static_cast<float>(inVec.y()) / inLen;
 
+    const float curEndH = (dir > 0) ? cur.endHeight : cur.startHeight;
     std::vector<int> valid;
     std::vector<float> weights;
     for (int candIdx : cands) {
         if (candIdx == curArcIdx && cands.size() > 1) continue;
         const RoadArc &cand = m_arcs[candIdx];
         if (cand.oneway && cand.fromNode != exitNode) continue;
+        const float candStartH = (cand.fromNode == exitNode) ? cand.startHeight : cand.endHeight;
+        if (std::abs(curEndH - candStartH) > 0.6f) continue; // Keep road layers continuous
 
         const auto &ptsCand = m_loader->mapData().edges()[cand.edgeIndex].points;
         QPointF outVec = (cand.fromNode == exitNode)
@@ -534,8 +577,9 @@ void TrafficSystem::spawnVehicleNear(VehicleAgent &v, float camX, float camZ, bo
         const RoadArc &a = m_arcs[idx];
         const float d = static_cast<float>(std::hypot(a.midPoint.x() - mapX, a.midPoint.y() - mapY));
         if (d < minDist || d > maxDist) continue;
-        // Weight strongly toward major primary/secondary arteries
+        // Weight strongly toward major primary/secondary arteries; lower density on flyovers
         if (a.highwayType == HighwayType::Tertiary && (nextRand(rng) % 4u) != 0u) continue;
+        if (a.elevated && (nextRand(rng) % 3u) != 0u) continue;
         chosenArc = idx;
         break;
     }
@@ -592,18 +636,19 @@ void TrafficSystem::spawnVehicleNear(VehicleAgent &v, float camX, float camZ, bo
 
     const float laneOff = std::min(a.halfWidth * 0.48f, 2.55f);
     if (sampleArc(v.arcIdx, v.dir, v.dist, laneOff, v.x, v.z, v.yawDeg)) {
-        // Clear zone around car spawn point near JU Gate 3 (-138.4, -174.0)
-        if (std::hypot(v.x - (-138.4f), v.z - (-174.0f)) < 25.0f) return;
+        sampleArcElevation(v.arcIdx, v.dir, v.dist, v.y, v.pitchDeg);
+        // Clear zone around ground car spawn point near JU Gate 3 (-138.4, -174.0)
+        if (v.y < 2.0f && std::hypot(v.x - (-138.4f), v.z - (-174.0f)) < 25.0f) return;
 
         // Avoid spawning inside static parked buses at 8B bus terminal apron or overlapping another vehicle
         const float d8x = v.x - (-86.1f), d8z = v.z - 114.9f;
-        if (d8x * d8x + d8z * d8z < 15.0f * 15.0f) return;
+        if (v.y < 2.0f && d8x * d8x + d8z * d8z < 15.0f * 15.0f) return;
         for (const VehicleAgent &other : m_vehicles) {
             if (!other.active) continue;
+            if (std::abs(other.y - v.y) > 2.2f) continue;
             const float ox = other.x - v.x, oz = other.z - v.z;
             if (ox * ox + oz * oz < 11.5f * 11.5f) return;
         }
-        v.y = 0.025f;
         v.active = true;
     }
 }
@@ -737,10 +782,14 @@ void TrafficSystem::tick(float dt, float camX, float /*camY*/, float camZ, bool 
             v.x += v.vx * clampedDt;
             v.z += v.vz * clampedDt;
             v.yawDeg += v.vyaw * clampedDt;
+            if (m_loader) {
+                v.y = m_loader->elevationSystem().getSurfaceHeight(v.x, v.z, v.y) + 0.025f;
+            }
+            v.pitchDeg = 0.0f;
 
             PropInstanceSpec spec;
             spec.pos = QVector3D(v.x, v.y, v.z);
-            spec.euler = QVector3D(0.0f, v.yawDeg, 0.0f);
+            spec.euler = QVector3D(v.pitchDeg, v.yawDeg, 0.0f);
             spec.color = v.tint;
             buckets[v.kind].push_back(spec);
 
@@ -805,6 +854,10 @@ void TrafficSystem::tick(float dt, float camX, float /*camY*/, float camZ, bool 
             }
         }
 
+        if (m_rail && m_rail->isCrossingBlockedNear(v.x, v.z, fwdX, fwdZ)) {
+            targetSpeed = 0.0f;
+        }
+
         // Smooth acceleration / braking
         const float rate = (targetSpeed < v.speed) ? 12.0f : 5.0f;
         v.speed += (targetSpeed - v.speed) * std::min(1.0f, rate * clampedDt);
@@ -839,9 +892,14 @@ void TrafficSystem::tick(float dt, float camX, float /*camY*/, float camZ, bool 
         const RoadArc &curArc = m_arcs[v.arcIdx];
         const float laneOff = std::min(curArc.halfWidth * 0.48f, 2.55f);
         if (sampleArc(v.arcIdx, v.dir, v.dist, laneOff, v.x, v.z, v.yawDeg)) {
+            if (m_loader && m_loader->elevationSystem().isInGap(curArc.edgeIndex, v.dist)) {
+                v.active = false;
+                continue;
+            }
+            sampleArcElevation(v.arcIdx, v.dir, v.dist, v.y, v.pitchDeg);
             PropInstanceSpec spec;
             spec.pos = QVector3D(v.x, v.y, v.z);
-            spec.euler = QVector3D(0.0f, v.yawDeg, 0.0f);
+            spec.euler = QVector3D(v.pitchDeg, v.yawDeg, 0.0f);
             spec.color = v.tint;
             buckets[v.kind].push_back(spec);
         }
@@ -871,8 +929,9 @@ void TrafficSystem::tick(float dt, float camX, float /*camY*/, float camZ, bool 
         }
 
         const RoadArc &arc = m_arcs[p.arcIdx];
-        p.dist += p.speed * static_cast<float>(p.dir) * clampedDt;
-        p.phase += clampedDt * p.speed * 5.2f;
+        const float pedMult = m_panicActive ? 1.85f : 1.0f;
+        p.dist += p.speed * pedMult * static_cast<float>(p.dir) * clampedDt;
+        p.phase += clampedDt * p.speed * pedMult * 5.2f;
         const float minD = std::min(5.5f, arc.length * 0.25f);
         const float maxD = std::max(minD + 1.0f, arc.length - 5.5f);
         if (p.dist >= maxD) {
@@ -896,6 +955,7 @@ void TrafficSystem::tick(float dt, float camX, float /*camY*/, float camZ, bool 
         }
 
         const float bobY = 0.16f + std::abs(std::sin(p.phase)) * 0.035f;
+        p.y = bobY;
         if (sampleArc(p.arcIdx, p.dir, p.dist, static_cast<float>(p.side * p.dir) * p.lateralOffset, p.x, p.z, p.yawDeg)) {
             PropInstanceSpec spec;
             spec.pos = QVector3D(p.x, bobY, p.z);
@@ -990,12 +1050,13 @@ void TrafficSystem::applyVehicleImpulse(int idx, float impX, float impZ, float t
     v.vyaw += angVelRad * (180.0f / kPi);
 }
 
-void TrafficSystem::notifyPlayerCarNear(float carX, float carZ, float speedKmh) {
+void TrafficSystem::notifyPlayerCarNear(float carX, float carY, float carZ, float speedKmh) {
     const float alertDist = std::clamp(speedKmh * 0.25f + 6.0f, 6.0f, 22.0f);
     const float alertDistSq = alertDist * alertDist;
 
     for (PedAgent &p : m_pedestrians) {
         if (!p.active) continue;
+        if (std::abs(carY - p.y) > 2.2f) continue; // Ignore elevated flyover car passing overhead
         float dx = p.x - carX;
         float dz = p.z - carZ;
         const float d2 = dx * dx + dz * dz;

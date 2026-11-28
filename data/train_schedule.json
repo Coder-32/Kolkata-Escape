@@ -1,0 +1,34 @@
+{
+  "headwaySec": 120.0,
+  "dwellSec": 30.0,
+  "firstArrivalSec": 16.0,
+  "everyFourthExpress": true,
+  "approachSpeedKmh": 50.0,
+  "cruiseSpeedKmh": 60.0,
+  "expressSpeedKmh": 80.0,
+  "brakeDecelMs2": 0.7,
+  "accelMs2": 0.6,
+  "tracks": [
+    {
+      "trackIndex": 0,
+      "direction": "UP",
+      "destination": "SEALDAH",
+      "destinationBn": "শিয়ালদহ",
+      "trainPrefix": "34411"
+    },
+    {
+      "trackIndex": 1,
+      "direction": "DOWN",
+      "destination": "SONARPUR",
+      "destinationBn": "সোনারপুর",
+      "trainPrefix": "34412"
+    }
+  ],
+  "timeOfDayLoad": [
+    { "hourStart": 0,  "hourEnd": 6,  "crowdScale": 0.25, "headwayMult": 1.8 },
+    { "hourStart": 6,  "hourEnd": 11, "crowdScale": 1.00, "headwayMult": 0.85 },
+    { "hourStart": 11, "hourEnd": 17, "crowdScale": 0.55, "headwayMult": 1.15 },
+    { "hourStart": 17, "hourEnd": 21, "crowdScale": 1.00, "headwayMult": 0.85 },
+    { "hourStart": 21, "hourEnd": 24, "crowdScale": 0.35, "headwayMult": 1.5 }
+  ]
+}

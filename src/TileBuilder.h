@@ -47,6 +47,9 @@ struct TileBuildResult {
     MeshData water;
     MeshData parks;
     MeshData railways;
+    MeshData flyoverRoads;
+    MeshData flyoverMarkings;
+    MeshData flyoverStructs;
     std::vector<QPointF> treePoints;
     qint64 buildTimeMs = 0;
     int triangleCount = 0;
@@ -65,6 +68,9 @@ struct TileEntry {
     TileGeometry *waterGeo = nullptr;
     TileGeometry *parkGeo = nullptr;
     TileGeometry *railwayGeo = nullptr;
+    TileGeometry *flyoverRoadGeo = nullptr;
+    TileGeometry *flyoverMarkingGeo = nullptr;
+    TileGeometry *flyoverStructGeo = nullptr;
     TreeInstancing *treeInstancing = nullptr;
     bool hasRoads = false;
     bool hasFootpaths = false;
@@ -73,6 +79,9 @@ struct TileEntry {
     bool hasWater = false;
     bool hasParks = false;
     bool hasRailways = false;
+    bool hasFlyoverRoads = false;
+    bool hasFlyoverMarkings = false;
+    bool hasFlyoverStructs = false;
     bool hasTrees = false;
 
     ~TileEntry();
@@ -89,6 +98,9 @@ public:
         WaterGeoRole,
         ParkGeoRole,
         RailwayGeoRole,
+        FlyoverRoadGeoRole,
+        FlyoverMarkingGeoRole,
+        FlyoverStructGeoRole,
         TreeInstancingRole,
         HasRoadsRole,
         HasFootpathsRole,
@@ -97,6 +109,9 @@ public:
         HasWaterRole,
         HasParksRole,
         HasRailwaysRole,
+        HasFlyoverRoadsRole,
+        HasFlyoverMarkingsRole,
+        HasFlyoverStructsRole,
         HasTreesRole,
         TileVisibleRole,
         TileCastShadowRole
@@ -110,6 +125,7 @@ public:
     QHash<int, QByteArray> roleNames() const override;
 
     void addTile(std::unique_ptr<TileEntry> entry);
+    void replaceTileAt(int row, std::unique_ptr<TileEntry> entry);
     void removeTileAt(int row);
     void setTileVisibility(int row, bool vis, bool castShad);
 
@@ -163,6 +179,7 @@ signals:
 
 private slots:
     void onTileBuilt(TileBuildResult result);
+    void rebuildTilesForEdges(const std::vector<int> &affectedEdges);
 
 private:
     float distanceToTile(const TileKey &key, float camX, float camZ) const;

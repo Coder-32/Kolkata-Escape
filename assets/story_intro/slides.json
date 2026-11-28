@@ -1,0 +1,102 @@
+{
+  "slides": [
+    {
+      "id": "slide_01",
+      "image": "assets/story_intro/slide_01.jpg",
+      "speaker": "",
+      "caption": "Kolkata. Friday, 8:12 AM.",
+      "duration": 5.5,
+      "startRect": [0.0, 0.0, 1.0, 1.0],
+      "endRect": [0.04, 0.03, 0.92, 0.92],
+      "easing": "easeInOut",
+      "transition": "crossfade",
+      "effects": ["dust", "grain", "vignette"],
+      "soundCue": "slide_dawn",
+      "flash": false
+    },
+    {
+      "id": "slide_02",
+      "image": "assets/story_intro/slide_02.jpg",
+      "speaker": "",
+      "caption": "At Jadavpur University, the first classes are about to begin.",
+      "duration": 5.5,
+      "startRect": [0.05, 0.04, 0.90, 0.90],
+      "endRect": [0.0, 0.0, 1.0, 1.0],
+      "easing": "easeInOut",
+      "transition": "crossfade",
+      "effects": ["dust", "vignette"],
+      "soundCue": "slide_campus",
+      "flash": false
+    },
+    {
+      "id": "slide_03",
+      "image": "assets/story_intro/slide_03.jpg",
+      "speaker": "Prof. Sen (phone)",
+      "caption": "Ramesh, come to the lab after class. The instruments... they're going crazy.",
+      "duration": 6.5,
+      "startRect": [0.0, 0.02, 0.94, 0.94],
+      "endRect": [0.06, 0.04, 0.88, 0.88],
+      "easing": "easeOut",
+      "transition": "crossfade",
+      "effects": ["flicker", "grain", "vignette"],
+      "soundCue": "phone_ring",
+      "flash": false
+    },
+    {
+      "id": "slide_04",
+      "image": "assets/story_intro/slide_04.jpg",
+      "speaker": "",
+      "caption": "Another day. Another train. Another crowd.",
+      "duration": 5.5,
+      "startRect": [0.02, 0.0, 0.96, 0.96],
+      "endRect": [0.08, 0.05, 0.86, 0.86],
+      "easing": "linear",
+      "transition": "dip_black",
+      "effects": ["dust", "grain", "vignette"],
+      "soundCue": "station_ambience",
+      "flash": false
+    },
+    {
+      "id": "slide_05",
+      "image": "assets/story_intro/slide_05.jpg",
+      "speaker": "",
+      "caption": "Then the sky changed.",
+      "duration": 6.0,
+      "startRect": [0.04, 0.04, 0.92, 0.92],
+      "endRect": [0.0, 0.0, 1.0, 1.0],
+      "easing": "easeOut",
+      "transition": "crossfade",
+      "effects": ["flicker", "shake", "vignette"],
+      "soundCue": "sky_omen",
+      "flash": true
+    },
+    {
+      "id": "slide_06",
+      "image": "assets/story_intro/slide_06.jpg",
+      "speaker": "Mira",
+      "caption": "Ramesh... what is THAT?",
+      "duration": 6.0,
+      "startRect": [0.0, 0.0, 1.0, 1.0],
+      "endRect": [0.08, 0.06, 0.84, 0.84],
+      "easing": "easeIn",
+      "transition": "crossfade",
+      "effects": ["shake", "grain", "vignette"],
+      "soundCue": "distant_hum",
+      "flash": false
+    },
+    {
+      "id": "slide_07",
+      "image": "assets/story_intro/slide_07.jpg",
+      "speaker": "",
+      "caption": "",
+      "duration": 5.0,
+      "startRect": [0.03, 0.02, 0.94, 0.94],
+      "endRect": [0.0, 0.0, 1.0, 1.0],
+      "easing": "easeInOut",
+      "transition": "dip_black",
+      "effects": ["dust", "vignette"],
+      "soundCue": "incident_lead",
+      "flash": false
+    }
+  ]
+}

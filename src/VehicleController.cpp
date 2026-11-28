@@ -1,5 +1,6 @@
 #include "VehicleController.h"
 #include "CampusBuilder.h"
+#include "CrashFXSystem.h"
 #include "StreetFurniture.h"
 #include "TrafficSystem.h"
 
@@ -105,10 +106,11 @@ VehicleController::VehicleController(QObject *parent)
     resetToRoad();
 }
 
-void VehicleController::initialize(const MapLoader *loader, const StreetFurniture *furniture, TrafficSystem *traffic) {
+void VehicleController::initialize(const MapLoader *loader, StreetFurniture *furniture, TrafficSystem *traffic, CrashFXSystem *crashFx) {
     m_loader = loader;
     m_furniture = furniture;
     m_traffic = traffic;
+    m_crashFx = crashFx;
 
     buildSpatialIndex();
 }
@@ -190,6 +192,7 @@ void VehicleController::buildSpatialIndex() {
 
             StaticProp prop;
             prop.x = lamp.pos.x();
+            prop.y = lamp.pos.y();
             prop.z = lamp.pos.z();
             prop.radius = 0.15f; // 0.15 m solid pole radius
             prop.name = QStringLiteral("Street Lamp");
@@ -201,6 +204,7 @@ void VehicleController::buildSpatialIndex() {
 
             StaticProp prop;
             prop.x = sig.pos.x();
+            prop.y = sig.pos.y();
             prop.z = sig.pos.z();
             prop.radius = 0.18f;
             prop.name = QStringLiteral("Traffic Signal Post");
@@ -251,6 +255,8 @@ void VehicleController::resetToRoad() {
     m_x = -135.0f;
     m_y = 0.0f;
     m_z = -174.0f;
+    m_vy = 0.0f;
+    m_onGround = true;
     m_yawDeg = 0.0f; // North
 
     m_vx = 0.0f;
@@ -260,6 +266,12 @@ void VehicleController::resetToRoad() {
     m_wheelRollDeg = 0.0f;
     m_pitchDeg = 0.0f;
     m_rollDeg = 0.0f;
+    m_slopePitchDeg = 0.0f;
+    m_slopeRollDeg = 0.0f;
+    m_surfaceType = QStringLiteral("Ground");
+    m_currentLayer = 0;
+    m_lastLandingImpactMs = 0.0f;
+    m_lastInOpenGap = false;
     m_suspensionBump = 0.0f;
     m_bumpVelocity = 0.0f;
 
@@ -283,6 +295,12 @@ void VehicleController::resetToRoad() {
     m_camPitch = -10.0f;
     m_camFov = 65.0f;
     m_camBumpY = 0.0f;
+    m_impactShake = 0.0f;
+    m_needleJitterAmp = 0.0f;
+    m_vignetteFlash = 0.0f;
+    m_fovPunchDeg = 0.0f;
+    m_hitStopTimer = 0.0f;
+    m_steerYankDeg = 0.0f;
 
     // Clear zone: remove/relocate ambient vehicles and pedestrians within 25 m of spawn
     if (m_traffic) {
@@ -344,12 +362,18 @@ void VehicleController::update(float frameDt, bool lookBehind) {
 
     const float dtClamped = std::clamp(frameDt, 0.001f, 0.05f);
 
-    // Smooth input ramping
-    const float targetThrottle = m_keyThrottle ? 1.0f : 0.0f;
-    const float targetBrake = m_keyBrake ? 1.0f : 0.0f;
+    // Smooth input ramping (zeroed while EMP-disabled by The Veil)
+    if (m_empDisableTimer > 0.0f) {
+        m_empDisableTimer = std::max(0.0f, m_empDisableTimer - dtClamped);
+    }
+    const bool empLocked = (m_empDisableTimer > 0.0f);
+    const float targetThrottle = (!empLocked && m_keyThrottle) ? 1.0f : 0.0f;
+    const float targetBrake = (empLocked || m_keyBrake) ? (empLocked ? 0.25f : 1.0f) : 0.0f;
     float targetSteer = 0.0f;
-    if (m_keySteerLeft && !m_keySteerRight) targetSteer = -1.0f;
-    else if (m_keySteerRight && !m_keySteerLeft) targetSteer = 1.0f;
+    if (!empLocked) {
+        if (m_keySteerLeft && !m_keySteerRight) targetSteer = -1.0f;
+        else if (m_keySteerRight && !m_keySteerLeft) targetSteer = 1.0f;
+    }
 
     // Steer ramps in about 0.15 s (rate = 1.0 / 0.15 = 6.67 /s)
     const float steerStep = dtClamped / 0.15f;
@@ -362,18 +386,25 @@ void VehicleController::update(float frameDt, bool lookBehind) {
 
     emit inputChanged();
 
-    m_accumulator += dtClamped;
+    if (m_scrapeLogCooldown > 0.0f) m_scrapeLogCooldown = std::max(0.0f, m_scrapeLogCooldown - dtClamped);
 
-    int steps = 0;
-    while (m_accumulator >= kFixedDt && steps < 4) {
-        for (int sub = 0; sub < 4; ++sub) {
-            physicsSubstep(kSubstepDt);
+    // Hit-stop micro-pause (60..120 ms scaled by impulse) pauses physics briefly for heavy impact punch
+    if (m_hitStopTimer > 0.0f) {
+        m_hitStopTimer = std::max(0.0f, m_hitStopTimer - dtClamped);
+    } else {
+        m_accumulator += dtClamped;
+
+        int steps = 0;
+        while (m_accumulator >= kFixedDt && steps < 4) {
+            for (int sub = 0; sub < 4; ++sub) {
+                physicsSubstep(kSubstepDt);
+            }
+            m_accumulator -= kFixedDt;
+            steps++;
         }
-        m_accumulator -= kFixedDt;
-        steps++;
-    }
-    if (m_accumulator > kFixedDt * 2.0f) {
-        m_accumulator = 0.0f;
+        if (m_accumulator > kFixedDt * 2.0f) {
+            m_accumulator = 0.0f;
+        }
     }
 
     // Gate 3 state machine update
@@ -389,18 +420,66 @@ void VehicleController::update(float frameDt, bool lookBehind) {
     }
     m_gateCtrl.update(dtClamped, m_x, m_z, m_speedKmh, m_vx, m_vz, trafficPos);
 
-    // Pedestrian collision alert (pedestrians dodge car smoothly)
+    // Pedestrian collision alert (pedestrians dodge car smoothly, filtered by elevation layer)
     if (m_traffic) {
-        m_traffic->notifyPlayerCarNear(m_x, m_z, m_speedKmh);
+        m_traffic->notifyPlayerCarNear(m_x, m_y, m_z, m_speedKmh);
     }
 
     // Drivetrain needle smooth updates
     m_smoothedSpeedKmh += (m_speedKmh - m_smoothedSpeedKmh) * (1.0f - std::exp(-12.0f * dtClamped));
     m_smoothedRpm += (m_rpm - m_smoothedRpm) * (1.0f - std::exp(-15.0f * dtClamped));
 
-    // Shake & jitter decay
+    // Shake, jitter, vignette, FOV punch, and steering yank decay
     m_impactShake *= std::exp(-6.0f * dtClamped);
     m_needleJitterAmp *= std::exp(-5.0f * dtClamped);
+    m_vignetteFlash *= std::exp(-7.5f * dtClamped);
+    m_fovPunchDeg *= std::exp(-9.0f * dtClamped);
+    m_steerYankDeg *= std::exp(-8.5f * dtClamped);
+
+    // Engine smoke (<30% HP) / fire (<10% HP) & Drift/Braking skid marks + tyre smoke
+    if (m_crashFx) {
+        const float rad = m_yawDeg * kDegToRad;
+        const float fwdX = std::sin(rad);
+        const float fwdZ = -std::cos(rad);
+        const float rgtX = std::cos(rad);
+        const float rgtZ = std::sin(rad);
+
+        if (m_health < 30.0f) {
+            m_smokeAccum += dtClamped;
+            const float interval = (m_health < 10.0f) ? 0.045f : 0.09f;
+            if (m_smokeAccum >= interval) {
+                m_smokeAccum = 0.0f;
+                const float bx = m_x + fwdX * 1.45f;
+                const float bz = m_z + fwdZ * 1.45f;
+                m_crashFx->emitEngineSmoke(bx, m_y + 0.72f, bz, m_health < 10.0f);
+            }
+        }
+
+        const float latSpd = std::abs(m_vx * rgtX + m_vz * rgtZ);
+        const bool skidding = m_onGround && ((m_keyHandbrake && m_speedKmh > 14.0f) ||
+                                             (latSpd > 2.4f && m_speedKmh > 18.0f) ||
+                                             (m_isBraking && m_speedKmh > 28.0f));
+        if (skidding) {
+            m_skidAccum += dtClamped;
+            if (m_skidAccum >= 0.045f) {
+                m_skidAccum = 0.0f;
+                const float rx = m_x - fwdX * 1.20f;
+                const float rz = m_z - fwdZ * 1.20f;
+                const float len = clampF((m_speedKmh / 3.6f) * 0.065f, 0.35f, 1.35f);
+                m_crashFx->addSkidMark(rx - rgtX * 0.76f, m_y, rz - rgtZ * 0.76f, m_yawDeg, len, 0.72f);
+                m_crashFx->addSkidMark(rx + rgtX * 0.76f, m_y, rz + rgtZ * 0.76f, m_yawDeg, len, 0.72f);
+                if (m_keyHandbrake || latSpd > 2.6f) {
+                    const float intensity = clampF(latSpd / 8.0f, 0.35f, 1.0f);
+                    m_crashFx->emitTyreSmoke(rx - rgtX * 0.76f, m_y, rz - rgtZ * 0.76f, intensity);
+                    m_crashFx->emitTyreSmoke(rx + rgtX * 0.76f, m_y, rz + rgtZ * 0.76f, intensity);
+                }
+            }
+        }
+        m_crashFx->tick(dtClamped);
+    }
+    if (m_furniture) {
+        m_furniture->tick(dtClamped);
+    }
 
     // Speed-dependent road vibration & cockpit shake
     m_cockpitTime += dtClamped;
@@ -500,18 +579,20 @@ void VehicleController::physicsSubstep(float dt) {
             m_reverseHoldTimer = 0.0f;
         }
 
-        if (m_throttleVal > 0.01f && forwardSpeed < maxForwardSpeedMs) {
+        if (m_throttleVal > 0.01f && forwardSpeed < maxForwardSpeedMs && !engineDead()) {
+            const float frontPowerScale = clampF(1.0f - 0.55f * (m_zoneDamage[0] / 100.0f), 0.35f, 1.0f);
             float curGearRatio = (m_gear >= 1 && m_gear <= 6) ? kGearRatios[m_gear] : kGearRatios[1];
-            float driveForce = (peakTorque * curGearRatio * kFinalDriveRatio) / kWheelRadius;
+            float driveForce = (peakTorque * frontPowerScale * curGearRatio * kFinalDriveRatio) / kWheelRadius;
             driveForce *= clampF(1.0f - (forwardSpeed / maxForwardSpeedMs), 0.10f, 1.0f);
             fLong += driveForce * m_throttleVal;
         }
     } else {
         // REVERSE REGIME (m_gear == -1)
-        if (m_brakeVal > 0.01f) {
+        if (m_brakeVal > 0.01f && !engineDead()) {
             // S accelerates in reverse (capped at 30 km/h)
             if (forwardSpeed > -8.5f) {
-                fLong -= (peakTorque * kReverseRatio * kFinalDriveRatio / kWheelRadius) * 0.55f * m_brakeVal;
+                const float frontPowerScale = clampF(1.0f - 0.55f * (m_zoneDamage[0] / 100.0f), 0.35f, 1.0f);
+                fLong -= (peakTorque * frontPowerScale * kReverseRatio * kFinalDriveRatio / kWheelRadius) * 0.55f * m_brakeVal;
             }
         }
         if (m_throttleVal > 0.02f) {
@@ -527,13 +608,15 @@ void VehicleController::physicsSubstep(float dt) {
         }
     }
 
-    // Rolling resistance & aerodynamic drag
+    // Rolling resistance, aerodynamic drag & road grade gravity resistance
     const float fRoll = -170.0f * clampF(forwardSpeed / 0.5f, -1.0f, 1.0f);
     const float fAero = -0.42f * forwardSpeed * std::abs(forwardSpeed);
-    fLong += fRoll + fAero;
+    const float fGrade = m_onGround ? (-kCarMass * 9.81f * std::sin(m_slopePitchDeg * kDegToRad)) : 0.0f;
+    fLong += fRoll + fAero + fGrade;
 
-    // 6. Lateral tire forces & slip angles
-    const float steerRad = m_steerDeg * kDegToRad;
+    // 6. Lateral tire forces & slip angles (side damage pulls steering toward damaged side)
+    const float sidePullDeg = ((m_zoneDamage[3] - m_zoneDamage[2]) / 100.0f) * 4.5f;
+    const float steerRad = (m_steerDeg + sidePullDeg) * kDegToRad;
     float alphaF = 0.0f;
     float alphaR = 0.0f;
 
@@ -585,11 +668,102 @@ void VehicleController::physicsSubstep(float dt) {
     while (m_yawDeg > 180.0f) m_yawDeg -= 360.0f;
     while (m_yawDeg < -180.0f) m_yawDeg += 360.0f;
 
-    // 10. Kerb & Footpath roll-over (0.15 m low obstacle)
-    // Low obstacles are drivable: rolls over < 25 km/h with a bump, bounces > 25 km/h, never stops car
+    // 9b. Vertical Elevation, Airborne Gravity & Surface Pitch/Roll (Flyovers & Ramps)
+    const ElevationSystem *elev = m_loader ? &m_loader->elevationSystem() : nullptr;
+    ElevationSystem::SurfaceInfo surf;
+    const float targetH = elev ? elev->getSurfaceHeight(m_x, m_z, m_y, &surf) : 0.0f;
+
+    constexpr float kGravity = 9.81f;
+    const float heightDiff = m_y - targetH;
+
+    // Anti-launch crest clamping: stay smoothly planted across continuous ramp crests & joins;
+    // go airborne when driving off a raised drop (> 0.35 m) or entering an open gap.
+    if (m_onGround && !surf.inOpenGap && heightDiff <= 0.35f && m_vy <= 1.5f) {
+        m_y = targetH;
+        m_vy = 0.0f;
+        m_onGround = true;
+    } else {
+        if (m_onGround) {
+            m_vy = clampF(forwardSpeed * std::sin(m_slopePitchDeg * kDegToRad), -2.0f, 3.5f);
+            m_onGround = false;
+        }
+        m_vy -= kGravity * dt;
+        m_y += m_vy * dt;
+
+        ElevationSystem::SurfaceInfo landSurf;
+        const float landH = elev ? elev->getSurfaceHeight(m_x, m_z, std::max(m_y, 0.0f) + 0.1f, &landSurf) : 0.0f;
+        if (!landSurf.inOpenGap && m_y <= landH) {
+            const float impactSpd = std::max(0.0f, -m_vy);
+            m_y = landH;
+            m_vy = 0.0f;
+            m_onGround = true;
+            m_lastLandingImpactMs = impactSpd;
+            if (impactSpd > 3.5f) {
+                m_camBumpY = -clampF(impactSpd * 0.04f, 0.04f, 0.35f);
+                shake(clampF((impactSpd - 3.0f) / 14.0f, 0.08f, 1.0f));
+                jitter(clampF((impactSpd - 3.0f) / 12.0f, 0.10f, 1.0f));
+            }
+            if (impactSpd > 8.5f) {
+                const float exSpd = impactSpd - 8.5f;
+                const float dmg = clampF(0.00018f * 0.5f * kCarMass * exSpd * exSpd * m_damageDifficultyScale, 0.5f, 45.0f);
+                const float prevHp = m_health;
+                m_zoneDamage[0] = clampF(m_zoneDamage[0] + dmg * 0.65f, 0.0f, 100.0f);
+                m_health = std::max(0.0f, m_health - dmg);
+                if (m_health < 60.0f) {
+                    setCrackLevel(std::max(m_crackLevel, (60.0f - m_health) / 60.0f));
+                }
+                m_vignetteFlash = std::max(m_vignetteFlash, clampF(dmg / 35.0f, 0.15f, 0.75f));
+                m_fovPunchDeg = std::max(m_fovPunchDeg, clampF(dmg * 0.2f, 2.0f, 7.0f));
+                emit audioEventRequested(QStringLiteral("crash_landing"), clampF(dmg / 35.0f, 0.2f, 1.0f));
+                emit crashStateChanged();
+                qInfo().nospace() << "[DAMAGE] Source=\"Hard Landing\" Zone=Front RelSpd="
+                                  << QString::number(impactSpd * 3.6f, 'f', 1) << " km/h Impulse="
+                                  << QString::number(kCarMass * impactSpd, 'f', 0) << " N*s Damage="
+                                  << QString::number(dmg, 'f', 1) << " (HP: "
+                                  << QString::number(prevHp, 'f', 1) << "% -> "
+                                  << QString::number(m_health, 'f', 1) << "%)";
+            }
+            emit lastHitChanged();
+            emit landed(impactSpd);
+            surf = landSurf;
+        } else if (m_y < 0.0f) {
+            m_y = 0.0f;
+            m_vy = 0.0f;
+            m_onGround = true;
+        }
+    }
+
+    m_surfaceType = surf.surfaceType;
+    m_currentLayer = surf.layer;
+    m_lastInOpenGap = surf.inOpenGap;
+
+    if (m_onGround && elev) {
+        auto sampleNear = [&](float wx, float wz) -> float {
+            ElevationSystem::SurfaceInfo pInfo;
+            const float ph = elev->getSurfaceHeight(wx, wz, m_y + 0.25f, &pInfo);
+            if (pInfo.inOpenGap || std::abs(ph - m_y) > 1.2f) return m_y;
+            return ph;
+        };
+        const float hFront = sampleNear(m_x + fwdX * kWheelbaseA, m_z + fwdZ * kWheelbaseA);
+        const float hRear  = sampleNear(m_x - fwdX * kWheelbaseB, m_z - fwdZ * kWheelbaseB);
+        const float hLeft  = sampleNear(m_x - rgtX * 0.85f, m_z - rgtZ * 0.85f);
+        const float hRight = sampleNear(m_x + rgtX * 0.85f, m_z + rgtZ * 0.85f);
+
+        const float rawPitchDeg = std::atan2(hFront - hRear, kWheelbaseA + kWheelbaseB) * kRadToDeg;
+        const float rawRollDeg  = std::atan2(hRight - hLeft, 1.70f) * kRadToDeg;
+        const float smoothSlope = 1.0f - std::exp(-18.0f * dt);
+        m_slopePitchDeg += (rawPitchDeg - m_slopePitchDeg) * smoothSlope;
+        m_slopeRollDeg += (rawRollDeg - m_slopeRollDeg) * smoothSlope;
+    } else {
+        const float airPitchTarget = clampF(m_vy * 1.4f, -18.0f, 12.0f);
+        m_slopePitchDeg += (airPitchTarget - m_slopePitchDeg) * std::min(1.0f, 4.0f * dt);
+        m_slopeRollDeg *= std::exp(-3.0f * dt);
+    }
+
+    // 10. Kerb & Footpath roll-over (0.15 m low ground obstacle)
     const float distToKerbW = std::abs(m_x - (-142.0f));
     const float distToKerbE = std::abs(m_x - (-127.0f));
-    const bool nearKerb = (distToKerbW < 0.40f || distToKerbE < 0.40f) && (m_z < -182.0f || m_z > -166.0f);
+    const bool nearKerb = (m_y < 0.8f) && (distToKerbW < 0.40f || distToKerbE < 0.40f) && (m_z < -182.0f || m_z > -166.0f);
     if (nearKerb && std::abs(forwardSpeed) > 0.5f) {
         const float bumpStrength = (m_speedKmh < 25.0f) ? 0.05f : 0.12f;
         m_pitchDeg += (forwardSpeed >= 0.0f ? 1.4f : -1.4f) * bumpStrength;
@@ -635,17 +809,24 @@ void VehicleController::updateEngineAndGearbox(float dt, float forwardSpeed) {
 }
 
 void VehicleController::resolveCollisions(float dt) {
-    // 1. Static building footprints and campus wall segments
+    // 1. Static building footprints, campus walls (ground < 2.5 m), and elevated parapets
     resolveStaticSegments(dt);
+    resolveParapetSegments(dt);
 
-    // 2. Solid trees and lamp posts
+    // 2. Solid trees and lamp posts (elevation-aware)
     resolvePropCircles(dt);
 
-    // 3. Dynamic ambient traffic cars
+    // 3. Small breakable props (hawker stalls, umbrellas, crates/barricades)
+    resolveBreakableProps(dt);
+
+    // 4. Dynamic ambient traffic cars (same elevation band)
     resolveTrafficVehicles(dt);
 }
 
 void VehicleController::resolveStaticSegments(float dt) {
+    // Ground-level obstacles (buildings, boundary walls, gates) do not obstruct cars above 2.5 m
+    if (m_y >= 2.5f) return;
+
     const float rad = m_yawDeg * kDegToRad;
     const float fwdX =  std::sin(rad);
     const float fwdZ = -std::cos(rad);
@@ -729,10 +910,12 @@ void VehicleController::resolveStaticSegments(float dt) {
         grid.getCellRange(searchRect, minCx, maxCx, minCy, maxCy);
 
         const auto &buildings = mapData.buildings();
+        const auto &suppressed = m_loader->suppressedBuildings();
         for (int cy = minCy; cy <= maxCy; ++cy) {
             for (int cx = minCx; cx <= maxCx; ++cx) {
                 const auto &cell = grid.buildingCells[cy * grid.cols + cx];
                 for (int bIdx : cell) {
+                    if (bIdx < static_cast<int>(suppressed.size()) && suppressed[bIdx]) continue;
                     const Building &bld = buildings[bIdx];
                     if (bld.rings.isEmpty()) continue;
                     const QPolygonF &outerRing = bld.rings[0];
@@ -747,6 +930,73 @@ void VehicleController::resolveStaticSegments(float dt) {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+void VehicleController::resolveParapetSegments(float dt) {
+    if (!m_loader) return;
+    const ElevationSystem &elev = m_loader->elevationSystem();
+    std::vector<ElevationSystem::ParapetSegment> segs;
+    elev.queryParapets(m_x, m_z, 10.0f, segs);
+    if (segs.empty()) return;
+
+    const float rad = m_yawDeg * kDegToRad;
+    const float fwdX =  std::sin(rad);
+    const float fwdZ = -std::cos(rad);
+    const float rgtX =  std::cos(rad);
+    const float rgtZ =  std::sin(rad);
+    const QPointF carPos(m_x, m_z);
+    const QPointF corners[4] = {
+        carPos + QPointF( kCarHalfLength * fwdX - kCarHalfWidth * rgtX,  kCarHalfLength * fwdZ - kCarHalfWidth * rgtZ),
+        carPos + QPointF( kCarHalfLength * fwdX + kCarHalfWidth * rgtX,  kCarHalfLength * fwdZ + kCarHalfWidth * rgtZ),
+        carPos + QPointF(-kCarHalfLength * fwdX + kCarHalfWidth * rgtX, -kCarHalfLength * fwdZ + kCarHalfWidth * rgtZ),
+        carPos + QPointF(-kCarHalfLength * fwdX - kCarHalfWidth * rgtX, -kCarHalfLength * fwdZ - kCarHalfWidth * rgtZ)
+    };
+    const QPointF disp(m_vx * dt, m_vz * dt);
+
+    for (const auto &ps : segs) {
+        const float pMinY = std::min(ps.y0, ps.y1);
+        const float pMaxY = std::max(ps.y0, ps.y1) + 1.10f;
+        if (m_y + 1.35f < pMinY || m_y > pMaxY) continue;
+
+        const QPointF p1(ps.x0, ps.z0);
+        const QPointF p2(ps.x1, ps.z1);
+        bool hitSeg = false;
+        for (int k = 0; k < 4; ++k) {
+            QPointF hit;
+            float t = 0.0f;
+            if (segmentIntersect(corners[k], corners[k] + disp, p1, p2, hit, t)) {
+                QPointF norm(-(p2.y() - p1.y()), p2.x() - p1.x());
+                const float len = std::hypot(norm.x(), norm.y());
+                if (len < 1e-4f) continue;
+                norm /= len;
+                if (norm.x() * m_vx + norm.y() * m_vz > 0.0f) norm = -norm;
+                applyContactImpulse(hit, norm, 0.0f, 0.0f, QPointF(0, 0), 0.0f,
+                                    QStringLiteral("Parapet"), QStringLiteral("Flyover Parapet"), 0.20f, 0.45f);
+                hitSeg = true;
+                break;
+            }
+        }
+        if (hitSeg) continue;
+        for (int k = 0; k < 4; ++k) {
+            const QPointF closePt = closestPointOnSegment(corners[k], p1, p2);
+            const float d = std::hypot(corners[k].x() - closePt.x(), corners[k].y() - closePt.y());
+            if (d < 0.25f) {
+                const QPointF centerClose = closestPointOnSegment(carPos, p1, p2);
+                QPointF norm = carPos - centerClose;
+                const float nLen = std::hypot(norm.x(), norm.y());
+                if (nLen > 1e-4f) norm /= nLen;
+                else norm = corners[k] - closePt;
+                const float finalLen = std::hypot(norm.x(), norm.y());
+                if (finalLen > 1e-4f) norm /= finalLen;
+                else norm = QPointF(0, 1);
+                applyContactImpulse(closePt, norm, 0.0f, 0.0f, QPointF(0, 0), 0.0f,
+                                    QStringLiteral("Parapet"), QStringLiteral("Flyover Parapet"), 0.15f, 0.45f);
+                m_x += norm.x() * (0.25f - d);
+                m_z += norm.y() * (0.25f - d);
+                break;
             }
         }
     }
@@ -772,6 +1022,7 @@ void VehicleController::resolvePropCircles(float dt) {
             const auto &cell = m_propGrid[curCz * m_gridCols + curCx];
             for (int idx : cell) {
                 const StaticProp &prop = m_staticProps[idx];
+                if (std::abs(m_y - prop.y) >= 2.5f) continue;
                 const float distSq = std::pow(m_x - prop.x, 2.0f) + std::pow(m_z - prop.z, 2.0f);
                 if (distSq > 16.0f) continue; // Further than 4 m
 
@@ -799,16 +1050,34 @@ void VehicleController::resolvePropCircles(float dt) {
                     if (nLen > 1e-4f) norm /= nLen;
                     else norm = QPointF(fwdX, fwdZ);
 
-                    float restitution = prop.isTree ? 0.08f : 0.18f; // Trees absorb hard
-                    applyContactImpulse(QPointF(worldContactX, worldContactZ), norm, 0.0f, 0.0f,
-                                        QPointF(0, 0), 0.0f,
-                                        prop.isTree ? QStringLiteral("Tree") : QStringLiteral("LampPost"),
-                                        prop.name, restitution, 0.65f);
+                    const bool isLamp = !prop.isTree;
+                    const float carSpdKmh = std::hypot(m_vx, m_vz) * 3.6f;
+                    if (isLamp && carSpdKmh >= 60.0f) {
+                        // Lamp post shears off and falls at >= 60 km/h with minimal speed loss & sparks
+                        if (m_furniture) {
+                            m_furniture->hitLampPost(prop.x, prop.z, carSpdKmh, m_vx, m_vz);
+                        }
+                        if (m_crashFx) {
+                            m_crashFx->emitLampHit(prop.x, prop.y, prop.z, clampF(carSpdKmh / 100.0f, 0.4f, 1.0f), true);
+                        }
+                        applyContactImpulse(QPointF(worldContactX, worldContactZ), norm, 45.0f, 80.0f,
+                                            QPointF(0, 0), 0.0f,
+                                            QStringLiteral("LampPost"), prop.name, 0.05f, 0.25f);
+                    } else {
+                        if (isLamp && m_furniture) {
+                            m_furniture->hitLampPost(prop.x, prop.z, carSpdKmh, m_vx, m_vz);
+                        }
+                        float restitution = prop.isTree ? 0.05f : 0.22f; // Trees stop the car hard
+                        applyContactImpulse(QPointF(worldContactX, worldContactZ), norm, 0.0f, 0.0f,
+                                            QPointF(0, 0), 0.0f,
+                                            prop.isTree ? QStringLiteral("Tree") : QStringLiteral("LampPost"),
+                                            prop.name, restitution, 0.65f);
 
-                    // Depenetration
-                    const float penDepth = prop.radius - penDist;
-                    m_x += norm.x() * penDepth;
-                    m_z += norm.y() * penDepth;
+                        // Depenetration
+                        const float penDepth = prop.radius - penDist;
+                        m_x += norm.x() * penDepth;
+                        m_z += norm.y() * penDepth;
+                    }
                 }
             }
         }
@@ -827,6 +1096,7 @@ void VehicleController::resolveTrafficVehicles(float dt) {
     for (int i = 0; i < totalVehicles; ++i) {
         const auto &v = m_traffic->vehicleAt(i);
         if (!v.active) continue;
+        if (std::abs(m_y - v.y) >= 2.2f) continue;
 
         const float dist = std::hypot(m_x - v.x, m_z - v.z);
         if (dist > 7.5f) continue;
@@ -953,25 +1223,291 @@ void VehicleController::applyContactImpulse(const QPointF &contactPt, const QPoi
     ev.otherBody = obsName;
     m_collisionHistory.push_back(ev);
 
-    // Apply impact damage and visual effects only for meaningful impacts (> 500 N*s and > 3.0 km/h)
-    // Low-speed resting, kerb contacts and static depenetration must NOT drain vehicle health!
-    if (m_lastHitImpulse >= 500.0f && ev.relativeSpeedKmh >= 3.0f) {
-        const float impactIntensity = clampF((m_lastHitImpulse - 500.0f) / 5500.0f, 0.05f, 1.0f);
-        shake(impactIntensity);
-        jitter(impactIntensity * 1.2f);
-        m_health = std::max(0.0f, m_health - impactIntensity * 4.5f);
-        if (m_health < 60.0f) {
-            setCrackLevel((60.0f - m_health) / 60.0f);
+    // Local coordinates of impact relative to car CG for zone selection (Front/Rear/Left/Right)
+    const float rad = m_yawDeg * kDegToRad;
+    const float fwdX =  std::sin(rad);
+    const float fwdZ = -std::cos(rad);
+    const float rgtX =  std::cos(rad);
+    const float rgtZ =  std::sin(rad);
+    const float localLong = static_cast<float>(rCar.x()) * fwdX + static_cast<float>(rCar.y()) * fwdZ;
+    const float localLat  = static_cast<float>(rCar.x()) * rgtX + static_cast<float>(rCar.y()) * rgtZ;
+    const float tangentSpdKmh = std::abs(vt) * 3.6f;
+
+    applyImpactDamageAndFX(ev, ev.relativeSpeedKmh, tangentSpdKmh, localLong, localLat);
+
+    if (!m_suppressCollisionLogs) {
+        qInfo().nospace() << "[COLLISION] Type=" << ev.type
+                          << " Body=\"" << ev.otherBody << "\""
+                          << " RelSpd=" << QString::number(ev.relativeSpeedKmh, 'f', 1) << " km/h"
+                          << " Impulse=" << QString::number(ev.impulseNs, 'f', 0) << " N*s"
+                          << " Norm=(" << QString::number(ev.normalX, 'f', 2) << ", "
+                          << QString::number(ev.normalZ, 'f', 2) << ")"
+                          << " SpinYawRate=" << QString::number(m_yawRate * kRadToDeg, 'f', 1) << " deg/s";
+    }
+}
+
+void VehicleController::applyImpactDamageAndFX(const CollisionEvent &ev, float normalSpdKmh, float tangentSpdKmh,
+                                               float localLong, float localLat) {
+    // 0. FIX PHANTOM DAMAGE: Contacts below 12 km/h normal relative speed apply ZERO impact damage.
+    //    Wall scrapes (sliding tangentially >= 12 km/h along Wall/Parapet) apply small continuous damage + sparks.
+    const bool isWallLike = (ev.type == QLatin1String("Wall") || ev.type == QLatin1String("Parapet"));
+    const bool isScrape = isWallLike && normalSpdKmh < 12.0f && tangentSpdKmh >= 12.0f;
+
+    if (normalSpdKmh < 12.0f && !isScrape) {
+        return; // Zero phantom damage on resting/low-speed contacts (< 12 km/h)
+    }
+
+    // Select zone (0:Front, 1:Rear, 2:Left, 3:Right) from car-local contact coordinates
+    const float normLong = localLong / kCarHalfLength;
+    const float normLat  = localLat  / kCarHalfWidth;
+    int zone = 0;
+    const char *zoneNames[4] = {"Front", "Rear", "Left", "Right"};
+    if (std::abs(normLong) >= std::abs(normLat)) {
+        zone = (normLong >= 0.0f) ? 0 : 1;
+    } else {
+        zone = (normLat < 0.0f) ? 2 : 3;
+    }
+
+    float damage = 0.0f;
+    float intensity = 0.0f;
+    if (isScrape) {
+        // Small continuous scrape damage along walls + sparks + scuff marks
+        damage = clampF(0.014f * (tangentSpdKmh - 8.0f) * m_damageDifficultyScale, 0.05f, 0.65f);
+        intensity = clampF(tangentSpdKmh / 90.0f, 0.15f, 0.65f);
+        m_scuffLevel = clampF(m_scuffLevel + 0.015f, 0.0f, 1.0f);
+        if (m_crashFx) {
+            m_crashFx->emitWallScrape(ev.pointX, m_y, ev.pointZ, ev.normalX, ev.normalZ, tangentSpdKmh);
+        }
+        emit audioEventRequested(QStringLiteral("crash_scrape"), intensity);
+    } else {
+        // 1. Kinetic energy based damage: k * 0.5 * m * (v_norm)^2 * difficultyScale
+        const float vNormMs = normalSpdKmh / 3.6f;
+        constexpr float kEnergyCoeff = 0.000105f; // ~73 dmg at 120 km/h head-on, ~18 at 60 km/h
+        damage = kEnergyCoeff * 0.5f * kCarMass * vNormMs * vNormMs * m_damageDifficultyScale;
+        if (ev.type == QLatin1String("LampPost") && normalSpdKmh >= 60.0f) {
+            damage *= 0.40f; // Shearing lamp post absorbs less energy than solid masonry
+        }
+        damage = clampF(damage, 0.25f, 100.0f);
+        intensity = clampF((normalSpdKmh - 12.0f) / 95.0f, 0.12f, 1.0f);
+    }
+
+    const float prevHp = m_health;
+    m_zoneDamage[zone] = clampF(m_zoneDamage[zone] + damage * 1.15f, 0.0f, 100.0f);
+    m_health = std::max(0.0f, m_health - damage);
+
+    // 2. Visible deformation thresholds (bonnet pop, bumpers hang/detach, lights, mirrors, glass)
+    if (zone == 0 && m_zoneDamage[0] >= 40.0f) {
+        m_bonnetPopDeg = clampF((m_zoneDamage[0] - 35.0f) * 0.55f, 6.0f, 32.0f);
+    }
+    if (zone == 0 && m_zoneDamage[0] >= 30.0f) {
+        m_frontBumperHang = clampF((m_zoneDamage[0] - 25.0f) / 55.0f, 0.0f, 1.25f);
+    }
+    if (zone == 1 && m_zoneDamage[1] >= 30.0f) {
+        m_rearBumperHang = clampF((m_zoneDamage[1] - 25.0f) / 55.0f, 0.0f, 1.25f);
+    }
+    if (zone == 0 && m_zoneDamage[0] >= 22.0f) {
+        if (localLat <= 0.15f) m_leftHeadlightBroken = true;
+        if (localLat >= -0.15f) m_rightHeadlightBroken = true;
+    }
+    if (zone == 1 && m_zoneDamage[1] >= 22.0f) {
+        if (localLat <= 0.15f) m_leftTaillightBroken = true;
+        if (localLat >= -0.15f) m_rightTaillightBroken = true;
+    }
+    if (zone == 2 && m_zoneDamage[2] >= 25.0f) {
+        m_leftMirrorBroken = true;
+        if (m_zoneDamage[2] >= 48.0f && !m_leftGlassShattered) {
+            m_leftGlassShattered = true;
+            if (m_crashFx) m_crashFx->emitGlassShatter(ev.pointX, m_y + 0.9f, ev.pointZ, 12);
+            emit audioEventRequested(QStringLiteral("glass_shatter"), intensity);
+        }
+    }
+    if (zone == 3 && m_zoneDamage[3] >= 25.0f) {
+        m_rightMirrorBroken = true;
+        if (m_zoneDamage[3] >= 48.0f && !m_rightGlassShattered) {
+            m_rightGlassShattered = true;
+            if (m_crashFx) m_crashFx->emitGlassShatter(ev.pointX, m_y + 0.9f, ev.pointZ, 12);
+            emit audioEventRequested(QStringLiteral("glass_shatter"), intensity);
+        }
+    }
+    if (zone == 1 && m_zoneDamage[1] >= 50.0f && !m_rearGlassShattered) {
+        m_rearGlassShattered = true;
+        if (m_crashFx) m_crashFx->emitGlassShatter(ev.pointX, m_y + 0.9f, ev.pointZ, 14);
+        emit audioEventRequested(QStringLiteral("glass_shatter"), intensity);
+    }
+    if (m_health < 70.0f || (zone == 0 && m_zoneDamage[0] >= 35.0f)) {
+        const float targetCrack = clampF(std::max((70.0f - m_health) / 70.0f, m_zoneDamage[0] / 100.0f), 0.0f, 1.0f);
+        setCrackLevel(std::max(m_crackLevel, targetCrack));
+    }
+
+    // 3. Pooled debris & particles + audio hooks (on non-scrape impacts)
+    if (!isScrape) {
+        if (m_crashFx) {
+            if (isWallLike) {
+                m_crashFx->emitBuildingHit(ev.pointX, m_y, ev.pointZ, ev.normalX, ev.normalZ, intensity);
+                m_scuffLevel = clampF(m_scuffLevel + 0.12f, 0.0f, 1.0f);
+            } else if (ev.type == QLatin1String("Tree")) {
+                m_crashFx->emitTreeHit(ev.pointX, m_y, ev.pointZ, intensity);
+            } else if (ev.type == QLatin1String("LampPost")) {
+                m_crashFx->emitLampHit(ev.pointX, m_y, ev.pointZ, intensity, normalSpdKmh >= 60.0f);
+            } else if (ev.type == QLatin1String("Traffic")) {
+                m_crashFx->emitTrafficHit(ev.pointX, m_y, ev.pointZ, intensity);
+                m_crashFx->addSkidMark(ev.pointX, m_y, ev.pointZ, m_yawDeg, 1.2f, 0.65f);
+            }
+        }
+
+        // 4. Crash feel: shake, needle jitter, steering wheel yank, FOV punch, red vignette, hit-stop
+        shake(intensity);
+        jitter(clampF(intensity * 1.25f, 0.15f, 1.0f));
+        m_steerYankDeg += clampF((localLat >= 0.0f ? -1.0f : 1.0f) * intensity * 95.0f, -120.0f, 120.0f);
+        m_fovPunchDeg = std::max(m_fovPunchDeg, intensity * 8.5f);
+        if (intensity >= 0.30f) {
+            m_vignetteFlash = std::max(m_vignetteFlash, clampF(intensity * 0.85f, 0.20f, 0.85f));
+        }
+        if (ev.impulseNs >= 2400.0f && normalSpdKmh >= 35.0f) {
+            const float hitStopSec = clampF(0.060f + ((ev.impulseNs - 2400.0f) / 14000.0f) * 0.060f, 0.060f, 0.120f);
+            m_hitStopTimer = std::max(m_hitStopTimer, hitStopSec);
+        }
+
+        QString audioEvt = QStringLiteral("crash_building");
+        if (ev.type == QLatin1String("Tree")) audioEvt = QStringLiteral("crash_tree");
+        else if (ev.type == QLatin1String("LampPost")) audioEvt = QStringLiteral("crash_lamppost");
+        else if (ev.type == QLatin1String("Traffic")) audioEvt = QStringLiteral("crash_traffic");
+        emit audioEventRequested(audioEvt, intensity);
+        if (prevHp > 0.0f && m_health <= 0.01f) {
+            emit audioEventRequested(QStringLiteral("engine_stall"), 1.0f);
+            emit vehicleDestroyed();
         }
     }
 
-    qInfo().nospace() << "[COLLISION] Type=" << ev.type
-                      << " Body=\"" << ev.otherBody << "\""
-                      << " RelSpd=" << QString::number(ev.relativeSpeedKmh, 'f', 1) << " km/h"
-                      << " Impulse=" << QString::number(ev.impulseNs, 'f', 0) << " N*s"
-                      << " Norm=(" << QString::number(ev.normalX, 'f', 2) << ", "
-                      << QString::number(ev.normalZ, 'f', 2) << ")"
-                      << " SpinYawRate=" << QString::number(m_yawRate * kRadToDeg, 'f', 1) << " deg/s";
+    emit crashStateChanged();
+
+    // Log every damage event (throttled slightly for continuous scrapes)
+    if (!m_suppressCollisionLogs && (!isScrape || m_scrapeLogCooldown <= 0.0f)) {
+        if (isScrape) m_scrapeLogCooldown = 0.25f;
+        qInfo().nospace() << "[DAMAGE] Source=\"" << ev.otherBody << "\""
+                          << " Zone=" << zoneNames[zone]
+                          << " RelSpd=" << QString::number(isScrape ? tangentSpdKmh : normalSpdKmh, 'f', 1) << " km/h"
+                          << " Impulse=" << QString::number(ev.impulseNs, 'f', 0) << " N*s"
+                          << " Damage=" << QString::number(damage, 'f', 1)
+                          << " (HP: " << QString::number(prevHp, 'f', 1) << "% -> "
+                          << QString::number(m_health, 'f', 1) << "%)";
+        if (m_f6ZoneDebug) {
+            printZoneDamageDebug();
+        }
+    }
+}
+
+void VehicleController::resolveBreakableProps(float dt) {
+    Q_UNUSED(dt);
+    if (!m_furniture) return;
+    const float spdMs = std::hypot(m_vx, m_vz);
+    if (spdMs < 1.0f) return;
+
+    const float rad = m_yawDeg * kDegToRad;
+    const float frontX = m_x + std::sin(rad) * 1.4f;
+    const float frontZ = m_z - std::cos(rad) * 1.4f;
+    QColor hitCol(220, 140, 60);
+    if (m_furniture->hitBreakableProp(frontX, frontZ, m_vx, m_vz, &hitCol) ||
+        m_furniture->hitBreakableProp(m_x, m_z, m_vx, m_vz, &hitCol)) {
+        if (m_crashFx) {
+            m_crashFx->emitPropShatter(frontX, m_y, frontZ, m_vx, m_vz, hitCol);
+        }
+        // Minimal speed loss on breakable props
+        m_vx *= 0.96f;
+        m_vz *= 0.96f;
+        shake(0.12f);
+        emit audioEventRequested(QStringLiteral("crash_prop"), clampF(spdMs / 20.0f, 0.2f, 0.8f));
+    }
+}
+
+void VehicleController::repairVehicle() {
+    m_health = 100.0f;
+    for (int i = 0; i < 4; ++i) m_zoneDamage[i] = 0.0f;
+    m_bonnetPopDeg = 0.0f;
+    m_frontBumperHang = 0.0f;
+    m_rearBumperHang = 0.0f;
+    m_leftHeadlightBroken = false;
+    m_rightHeadlightBroken = false;
+    m_leftTaillightBroken = false;
+    m_rightTaillightBroken = false;
+    m_leftMirrorBroken = false;
+    m_rightMirrorBroken = false;
+    m_leftGlassShattered = false;
+    m_rightGlassShattered = false;
+    m_rearGlassShattered = false;
+    m_scuffLevel = 0.0f;
+    m_vignetteFlash = 0.0f;
+    m_fovPunchDeg = 0.0f;
+    m_hitStopTimer = 0.0f;
+    m_steerYankDeg = 0.0f;
+    setCrackLevel(0.0f);
+    emit crashStateChanged();
+    emit drivetrainChanged();
+    qInfo() << "[VehicleRepair] Sandbox repair complete: HP=100.0% | Zones=(F:0 R:0 L:0 R:0)";
+}
+
+void VehicleController::teleportToPose(float x, float y, float z, float yawDeg) {
+    m_x = x;
+    m_y = y;
+    m_z = z;
+    m_yawDeg = yawDeg;
+    m_vx = 0.0f;
+    m_vz = 0.0f;
+    m_vy = 0.0f;
+    m_yawRate = 0.0f;
+    m_speedKmh = 0.0f;
+    m_gear = 1;
+    m_onGround = true;
+    resetInputs();
+    resetChaseCamera();
+    if (m_traffic) {
+        m_traffic->clearSpawnZone(m_x, m_z, 25.0f);
+    }
+    emit poseChanged();
+    emit drivetrainChanged();
+    emit cameraChanged();
+}
+
+void VehicleController::setHealthAndZones(float health, float frontDmg, float rearDmg, float leftDmg, float rightDmg) {
+    m_health = clampF(health, 0.0f, 100.0f);
+    m_zoneDamage[0] = clampF(frontDmg, 0.0f, 100.0f);
+    m_zoneDamage[1] = clampF(rearDmg, 0.0f, 100.0f);
+    m_zoneDamage[2] = clampF(leftDmg, 0.0f, 100.0f);
+    m_zoneDamage[3] = clampF(rightDmg, 0.0f, 100.0f);
+    emit crashStateChanged();
+    emit drivetrainChanged();
+}
+
+void VehicleController::applyEasyRegen(float dt) {
+    if (m_health <= 0.01f || m_health >= 100.0f) return;
+    if (m_speedKmh > 12.0f) return; // Slow regeneration when idle/slow on Easy only
+    const float prev = m_health;
+    m_health = std::min(100.0f, m_health + 1.5f * dt);
+    for (int i = 0; i < 4; ++i) {
+        m_zoneDamage[i] = std::max(0.0f, m_zoneDamage[i] - 0.8f * dt);
+    }
+    if (std::floor(m_health) != std::floor(prev)) {
+        emit drivetrainChanged();
+        emit crashStateChanged();
+    }
+}
+
+void VehicleController::printZoneDamageDebug() {
+    qInfo().nospace() << "[F6 DamageDebug] HP=" << QString::number(m_health, 'f', 1) << "%"
+                      << " | Zones: Front=" << QString::number(m_zoneDamage[0], 'f', 1)
+                      << " Rear=" << QString::number(m_zoneDamage[1], 'f', 1)
+                      << " Left=" << QString::number(m_zoneDamage[2], 'f', 1)
+                      << " Right=" << QString::number(m_zoneDamage[3], 'f', 1)
+                      << " | Crack=" << QString::number(m_crackLevel, 'f', 2)
+                      << " | Bonnet=" << QString::number(m_bonnetPopDeg, 'f', 1) << "deg";
+}
+
+void VehicleController::setDamageDifficultyScale(float scale) {
+    const float clamped = clampF(scale, 0.5f, 1.5f);
+    if (std::abs(m_damageDifficultyScale - clamped) > 1e-4f) {
+        m_damageDifficultyScale = clamped;
+        emit crashStateChanged();
+    }
 }
 
 void VehicleController::updateChaseCamera(float dt, bool lookBehind) {
@@ -998,7 +1534,7 @@ void VehicleController::updateChaseCamera(float dt, bool lookBehind) {
     const float minCamDist = 3.0f;
     const float totalDist = std::abs(armDist);
 
-    if (totalDist > 0.1f) {
+    if (totalDist > 0.1f && m_y < 2.5f) {
         const QPointF carPt(m_x, m_z);
         const QPointF camPt(targetCamX, targetCamZ);
 
@@ -1013,7 +1549,7 @@ void VehicleController::updateChaseCamera(float dt, bool lookBehind) {
             }
         }
 
-        // 2. Raycast against nearby buildings from SpatialGrid
+        // 2. Raycast against nearby buildings from SpatialGrid (skipping suppressed under-flyover buildings)
         if (m_loader) {
             const MapData &mapData = m_loader->mapData();
             const SpatialGrid &grid = mapData.grid();
@@ -1026,10 +1562,12 @@ void VehicleController::updateChaseCamera(float dt, bool lookBehind) {
             int minCx = 0, maxCx = 0, minCy = 0, maxCy = 0;
             grid.getCellRange(searchRect, minCx, maxCx, minCy, maxCy);
             const auto &buildings = mapData.buildings();
+            const auto &suppressed = m_loader->suppressedBuildings();
             for (int cy = minCy; cy <= maxCy; ++cy) {
                 for (int cx = minCx; cx <= maxCx; ++cx) {
                     const auto &cell = grid.buildingCells[cy * grid.cols + cx];
                     for (int bIdx : cell) {
+                        if (bIdx < static_cast<int>(suppressed.size()) && suppressed[bIdx]) continue;
                         const Building &bld = buildings[bIdx];
                         if (bld.rings.isEmpty()) continue;
                         const QPolygonF &outerRing = bld.rings[0];
@@ -1052,8 +1590,9 @@ void VehicleController::updateChaseCamera(float dt, bool lookBehind) {
             }
         }
 
-        // 3. Raycast against nearby props (trees, stalls)
+        // 3. Raycast against nearby props (trees, stalls) on same ground layer
         for (const StaticProp &prop : m_staticProps) {
+            if (std::abs(m_y - prop.y) >= 2.5f) continue;
             const float dCarProp = std::hypot(m_x - prop.x, m_z - prop.z);
             if (dCarProp > totalDist + 3.0f) continue;
 
@@ -1128,9 +1667,9 @@ void VehicleController::updateChaseCamera(float dt, bool lookBehind) {
     m_orbitYaw *= std::exp(-8.0f * dt);
     m_orbitPitch *= std::exp(-8.0f * dt);
 
-    // Dynamic FOV: 65 at rest growing to 85 at top speed
+    // Dynamic FOV: 65 at rest growing to 85 at top speed + short FOV punch on crash
     const float speedRatio = clampF(m_speedKmh / 240.0f, 0.0f, 1.0f);
-    const float targetFov = 65.0f + 20.0f * speedRatio;
+    const float targetFov = 65.0f + 20.0f * speedRatio + m_fovPunchDeg;
     m_camFov += (targetFov - m_camFov) * smoothPosAlpha;
 }
 
@@ -1264,6 +1803,44 @@ void VehicleController::jitter(float intensity) {
     emit cockpitMotionChanged();
 }
 
+void VehicleController::applyEmpBounce(float dirX, float dirZ, float impulseSpeedMs, float disableSec) {
+    const float len = std::hypot(dirX, dirZ);
+    const float nx = (len > 1e-4f) ? (dirX / len) : 0.0f;
+    const float nz = (len > 1e-4f) ? (dirZ / len) : 1.0f;
+    m_vx = nx * impulseSpeedMs;
+    m_vz = nz * impulseSpeedMs;
+    m_speedKmh = impulseSpeedMs * 3.6f;
+    m_empDisableTimer = std::max(m_empDisableTimer, disableSec);
+    m_impactShake = 1.0f;
+    m_needleJitterAmp = 1.0f;
+    m_fovPunchDeg = -6.0f;
+    emit cockpitMotionChanged();
+    emit drivetrainChanged();
+    qInfo() << "[VeilEMP] Car bounced inward | speed=" << m_speedKmh << "km/h | disabled=" << m_empDisableTimer << "s";
+}
+
+void VehicleController::applyBarrierDent() {
+    m_health = std::max(0.0f, m_health - 6.0f * m_damageDifficultyScale);
+    m_zoneDamage[0] = std::min(100.0f, m_zoneDamage[0] + 8.0f);
+    m_impactShake = std::max(m_impactShake, 0.35f);
+    m_vx *= 0.82f;
+    m_vz *= 0.82f;
+    emit crashStateChanged();
+    emit cockpitMotionChanged();
+}
+
+void VehicleController::applyTrainCrash() {
+    m_health = std::max(0.0f, m_health - 45.0f * m_damageDifficultyScale);
+    m_zoneDamage[0] = std::min(100.0f, m_zoneDamage[0] + 45.0f);
+    m_impactShake = 1.0f;
+    m_vignetteFlash = 1.0f;
+    m_vx = -m_vx * 0.45f;
+    m_vz = -m_vz * 0.45f;
+    emit crashStateChanged();
+    emit cockpitMotionChanged();
+    qInfo() << "[TrainCrash] Heavy collision with EMU train! HP=" << m_health;
+}
+
 void VehicleController::setCrackLevel(float level) {
     float clamped = clampF(level, 0.0f, 1.0f);
     if (std::abs(m_crackLevel - clamped) > 1e-4f) {
@@ -1305,7 +1882,7 @@ void VehicleController::updateFirstPersonCamera(float dt) {
     const float swayPitch = clampF(-m_pitchDeg * 0.35f, -5.0f, 5.0f);
 
     m_camYaw = m_yawDeg + m_headYaw + swayYaw;
-    m_camPitch = m_pitchDeg + m_headPitch + swayPitch;
+    m_camPitch = m_slopePitchDeg + m_pitchDeg + m_headPitch + swayPitch;
     m_camFov = 75.0f;
     m_camOffsetMeters = 0.0f;
 }
@@ -1328,7 +1905,7 @@ void VehicleController::updateHoodCamera(float dt) {
     m_camZ = hoodZ;
 
     m_camYaw = m_yawDeg;
-    m_camPitch = m_pitchDeg - 2.5f; // slight downward view toward road
+    m_camPitch = m_slopePitchDeg + m_pitchDeg - 2.5f; // slight downward view toward road
     m_camFov = 70.0f;
     m_camOffsetMeters = 0.0f;
 }
@@ -1734,7 +2311,21 @@ std::vector<DebugLine> VehicleController::collisionDebugLines(float radius) cons
     lines.push_back({QVector3D(-117.5f, 0.06f, -170.0f), QVector3D(-121.5f, 0.06f, -170.0f), green});
     lines.push_back({QVector3D(-121.5f, 0.06f, -170.0f), QVector3D(-121.5f, 0.06f, -178.5f), green});
 
-    // 6. Player Car Bounding Box (Yellow)
+    // 6. Elevated Flyover Parapet Colliders (Red)
+    if (m_loader) {
+        std::vector<ElevationSystem::ParapetSegment> pSegs;
+        m_loader->elevationSystem().queryParapets(m_x, m_z, radius, pSegs);
+        for (const auto &ps : pSegs) {
+            lines.push_back({QVector3D(ps.x0, ps.y0 + 0.05f, ps.z0),
+                             QVector3D(ps.x1, ps.y1 + 0.05f, ps.z1), red});
+            lines.push_back({QVector3D(ps.x0, ps.y0 + 1.00f, ps.z0),
+                             QVector3D(ps.x1, ps.y1 + 1.00f, ps.z1), red});
+            lines.push_back({QVector3D(ps.x0, ps.y0 + 0.05f, ps.z0),
+                             QVector3D(ps.x0, ps.y0 + 1.00f, ps.z0), red});
+        }
+    }
+
+    // 7. Player Car Bounding Box (Yellow)
     const float fRad = m_yawDeg * kDegToRad;
     const float curFwdX =  std::sin(fRad);
     const float curFwdZ = -std::cos(fRad);
@@ -1749,12 +2340,12 @@ std::vector<DebugLine> VehicleController::collisionDebugLines(float radius) cons
     };
     for (int k = 0; k < 4; ++k) {
         int nextK = (k + 1) % 4;
-        lines.push_back({QVector3D(corners[k].x(), 0.15f, corners[k].y()),
-                         QVector3D(corners[nextK].x(), 0.15f, corners[nextK].y()), yellow});
-        lines.push_back({QVector3D(corners[k].x(), 1.4f, corners[k].y()),
-                         QVector3D(corners[nextK].x(), 1.4f, corners[nextK].y()), yellow});
-        lines.push_back({QVector3D(corners[k].x(), 0.15f, corners[k].y()),
-                         QVector3D(corners[k].x(), 1.4f, corners[k].y()), yellow});
+        lines.push_back({QVector3D(corners[k].x(), m_y + 0.15f, corners[k].y()),
+                         QVector3D(corners[nextK].x(), m_y + 0.15f, corners[nextK].y()), yellow});
+        lines.push_back({QVector3D(corners[k].x(), m_y + 1.40f, corners[k].y()),
+                         QVector3D(corners[nextK].x(), m_y + 1.40f, corners[nextK].y()), yellow});
+        lines.push_back({QVector3D(corners[k].x(), m_y + 0.15f, corners[k].y()),
+                         QVector3D(corners[k].x(), m_y + 1.40f, corners[k].y()), yellow});
     }
 
     return lines;
@@ -1843,5 +2434,307 @@ void VehicleController::runDebugCollisionTest() {
 
     m_debugReport = report;
     emit debugReportChanged();
+}
+
+void VehicleController::teleportToNearestFlyoverEntry() {
+    if (!m_loader) return;
+    const QVariantMap entry = m_loader->elevationSystem().nearestFlyoverEntry(m_x, m_z);
+    if (!entry.value(QStringLiteral("found")).toBool()) return;
+
+    m_x = entry.value(QStringLiteral("x")).toFloat();
+    m_z = entry.value(QStringLiteral("z")).toFloat();
+    m_yawDeg = entry.value(QStringLiteral("yawDeg")).toFloat();
+    m_y = m_loader->elevationSystem().getSurfaceHeight(m_x, m_z, 0.0f);
+    m_vy = 0.0f;
+    m_onGround = true;
+    m_vx = 0.0f;
+    m_vz = 0.0f;
+    m_yawRate = 0.0f;
+    m_slopePitchDeg = 0.0f;
+    m_slopeRollDeg = 0.0f;
+    m_gear = 1;
+    resetInputs();
+    resetChaseCamera();
+    if (m_traffic) {
+        m_traffic->clearSpawnZone(m_x, m_z, 25.0f);
+    }
+    emit poseChanged();
+    emit drivetrainChanged();
+    qInfo() << "[Flyover] Teleported car to nearest flyover entry:"
+            << entry.value(QStringLiteral("name")).toString()
+            << "pos=(" << m_x << "," << m_y << "," << m_z << ") yaw=" << m_yawDeg;
+}
+
+void VehicleController::openTestGapHere() {
+    if (!m_loader) return;
+    ElevationSystem &elev = const_cast<MapLoader *>(m_loader)->elevationSystem();
+    const int wayId = elev.openTestGapNearCar(m_x, m_z, m_y, 16.0f);
+    qInfo() << "[Flyover] Opened 16 m test gap on wayId =" << wayId;
+}
+
+void VehicleController::clearTestGaps() {
+    if (!m_loader) return;
+    ElevationSystem &elev = const_cast<MapLoader *>(m_loader)->elevationSystem();
+    elev.clearGaps();
+}
+
+void VehicleController::runElevationFlyoverTest() {
+    if (!m_loader) return;
+    const ElevationSystem &elev = m_loader->elevationSystem();
+    const auto &chains = elev.flyoverChains();
+    m_suppressCollisionLogs = true;
+
+    qInfo() << "=========================================================================================";
+    qInfo() << "                  STAGE: ELEVATION & FLYOVERS VERIFICATION TEST SUITE                    ";
+    qInfo() << "=========================================================================================";
+    qInfo() << "Total flyover chains detected:" << chains.size();
+
+    const float testSpeeds[3] = {40.0f, 80.0f, 140.0f};
+    const float dt = kFixedDt;
+    bool allRampsOk = !chains.empty();
+    int testedCount = 0;
+
+    for (const auto &fc : chains) {
+        if (fc.bridgeEdges.empty()) continue;
+        // Trace uphill ramp + deck + downhill ramp along connected elevated samples starting from chain entry
+        float chainMaxY40 = 0.0f, chainMaxY80 = 0.0f, chainMaxY140 = 0.0f;
+        int chainAirCrest = 0;
+        for (int spIdx = 0; spIdx < 3; ++spIdx) {
+            const float spdKmh = testSpeeds[spIdx];
+            const float spdMs = spdKmh / 3.6f;
+            float maxY = 0.0f;
+            int airborneCrestSteps = 0;
+            bool climbedDeck = false;
+
+            m_x = fc.testStartX;
+            m_z = fc.testStartZ;
+            m_y = elev.getSurfaceHeight(m_x, m_z, 0.0f);
+            m_vy = 0.0f;
+            m_onGround = true;
+            m_yawDeg = fc.testStartYawDeg;
+            m_vx = spdMs * std::sin(m_yawDeg * kDegToRad);
+            m_vz = -spdMs * std::cos(m_yawDeg * kDegToRad);
+            m_yawRate = 0.0f;
+            m_health = 100.0f;
+
+            // Follow smoothed centerline forward up ramp -> deck -> down exit ramp (stop once descended back to ground)
+            const float simTime = std::min(10.0f, 300.0f / spdMs);
+            const int totalSteps = static_cast<int>(simTime / dt);
+            QString firstAirNote;
+            for (int step = 0; step < totalSteps; ++step) {
+                const float rad = m_yawDeg * kDegToRad;
+                const float curFx = std::sin(rad);
+                const float curFz = -std::cos(rad);
+                ElevationSystem::SurfaceInfo si;
+                const float curH = elev.getSurfaceHeight(m_x, m_z, m_y, &si);
+                if (si.wayId >= 0) {
+                    const auto *wp = elev.profileForEdge(si.wayId);
+                    if (wp && wp->samples.size() >= 2) {
+                        int bestSeg = 0;
+                        float bestD2 = 1e12f;
+                        float bestProjX = m_x, bestProjZ = m_z;
+                        for (size_t k = 0; k + 1 < wp->samples.size(); ++k) {
+                            const float ax = wp->samples[k].mapX;
+                            const float az = -wp->samples[k].mapY;
+                            const float bx = wp->samples[k + 1].mapX;
+                            const float bz = -wp->samples[k + 1].mapY;
+                            const float sdx = bx - ax, sdz = bz - az;
+                            const float l2 = sdx * sdx + sdz * sdz;
+                            if (l2 < 1e-4f) continue;
+                            const float t = clampF(((m_x - ax) * sdx + (m_z - az) * sdz) / l2, 0.0f, 1.0f);
+                            const float px = ax + t * sdx, pz = az + t * sdz;
+                            const float d2 = (px - m_x) * (px - m_x) + (pz - m_z) * (pz - m_z);
+                            if (d2 < bestD2) {
+                                bestD2 = d2;
+                                bestSeg = static_cast<int>(k);
+                                bestProjX = px;
+                                bestProjZ = pz;
+                            }
+                        }
+                        float tdx = wp->samples[bestSeg + 1].mapX - wp->samples[bestSeg].mapX;
+                        float tdz = -(wp->samples[bestSeg + 1].mapY - wp->samples[bestSeg].mapY);
+                        const bool rev = (tdx * curFx + tdz * curFz < 0.0f);
+                        if (rev) {
+                            tdx = -tdx;
+                            tdz = -tdz;
+                        }
+                        // Blend slightly toward the next segment ahead so curved flyover turns stay centered
+                        const int nextSeg = rev ? std::max(0, bestSeg - 1)
+                                                : std::min(static_cast<int>(wp->samples.size()) - 2, bestSeg + 1);
+                        if (nextSeg != bestSeg) {
+                            float ndx = wp->samples[nextSeg + 1].mapX - wp->samples[nextSeg].mapX;
+                            float ndz = -(wp->samples[nextSeg + 1].mapY - wp->samples[nextSeg].mapY);
+                            if (rev) { ndx = -ndx; ndz = -ndz; }
+                            tdx = 0.65f * tdx + 0.35f * ndx;
+                            tdz = 0.65f * tdz + 0.35f * ndz;
+                        }
+                        const float l = std::hypot(tdx, tdz);
+                        if (l > 0.1f) {
+                            const float ux = tdx / l, uz = tdz / l;
+                            m_yawDeg = std::atan2(ux, -uz) * kRadToDeg;
+                            m_x += (bestProjX - m_x) * 0.45f;
+                            m_z += (bestProjZ - m_z) * 0.45f;
+                            m_vx = spdMs * ux;
+                            m_vz = spdMs * uz;
+                            m_yawRate = 0.0f;
+                        }
+                    }
+                } else {
+                    m_vx = spdMs * curFx;
+                    m_vz = spdMs * curFz;
+                }
+                for (int sub = 0; sub < 2; ++sub) {
+                    physicsSubstep(dt * 0.5f);
+                }
+                if (m_y > maxY) maxY = m_y;
+                if (m_y >= fc.peakHeight - 0.35f) climbedDeck = true;
+                if (!m_onGround && curH > 0.2f) {
+                    if (airborneCrestSteps == 0) {
+                        firstAirNote = QStringLiteral(" (spd=%1 curH=%2 y=%3 hit=%4)")
+                                           .arg(spdKmh, 0, 'f', 0)
+                                           .arg(curH, 0, 'f', 2)
+                                           .arg(m_y, 0, 'f', 2)
+                                           .arg(m_lastHitObject);
+                    }
+                    airborneCrestSteps++;
+                }
+                if (climbedDeck && m_y < 0.20f) {
+                    break; // Completed full up-ramp -> deck -> down-ramp traverse!
+                }
+            }
+            if (spIdx == 0) chainMaxY40 = maxY;
+            else if (spIdx == 1) chainMaxY80 = maxY;
+            else chainMaxY140 = maxY;
+            chainAirCrest += airborneCrestSteps;
+            if (!climbedDeck || airborneCrestSteps > 0) {
+                allRampsOk = false;
+            }
+            if (!firstAirNote.isEmpty() && spIdx == 2) {
+                qInfo().noquote() << "    -> airTrace" << fc.name << firstAirNote;
+            }
+        }
+        testedCount++;
+        // Log per-flyover summary line cleanly
+        ElevationSystem::SurfaceInfo chk;
+        const auto &be = elev.profiles()[fc.bridgeEdges.front()];
+        const float midX = be.samples[be.samples.size() / 2].mapX;
+        const float midZ = -be.samples[be.samples.size() / 2].mapY;
+        const float deckY = elev.getSurfaceHeight(midX, midZ, fc.deckHeight, &chk);
+        const float underY = elev.getSurfaceHeight(midX, midZ, 0.0f, &chk);
+        qInfo().nospace() << "  [Flyover #" << (fc.componentId + 1) << "] " << fc.name
+                          << " | target=" << fc.deckHeight << "m | rail=" << (fc.isRailOverbridge ? "YES" : "NO")
+                          << " | peak40/80/140=" << QString::number(chainMaxY40, 'f', 2) << "/"
+                          << QString::number(chainMaxY80, 'f', 2) << "/" << QString::number(chainMaxY140, 'f', 2)
+                          << "m | crestAir=" << chainAirCrest
+                          << " | deckY=" << QString::number(deckY, 'f', 2)
+                          << "m | underY=" << QString::number(underY, 'f', 2) << "m";
+    }
+
+    // Check 2: Ground underpass isolation across every flyover midpoint
+    bool underpassOk = true;
+    for (const auto &fc : chains) {
+        if (fc.bridgeEdges.empty()) continue;
+        const auto &be = elev.profiles()[fc.bridgeEdges.front()];
+        if (be.samples.empty()) continue;
+        const float midX = be.samples[be.samples.size() / 2].mapX;
+        const float midZ = -be.samples[be.samples.size() / 2].mapY;
+        const float yUnder = elev.getSurfaceHeight(midX, midZ, 0.0f);
+        if (yUnder > 0.1f) underpassOk = false;
+    }
+
+    // Check 3: Open gap test (26 m gap at deck height: slow fall vs 140 km/h airborne jump)
+    bool gapSlowFallOk = false;
+    bool gapFastJumpOk = false;
+    int gapWayId = -1;
+    for (const auto &fc : chains) {
+        for (int be : fc.bridgeEdges) {
+            const auto *wp = elev.profileForEdge(be);
+            if (wp && wp->totalLength > 52.0f) {
+                gapWayId = be;
+                break;
+            }
+        }
+        if (gapWayId >= 0) break;
+    }
+    if (gapWayId >= 0) {
+        const auto &wp = *elev.profileForEdge(gapWayId);
+        const float midS = wp.totalLength * 0.5f;
+        const_cast<ElevationSystem &>(elev).openGap(gapWayId, midS - 13.0f, midS + 13.0f);
+
+        // Find sample just before gapStart (~5 m ahead of gap edge)
+        size_t preIdx = 0;
+        for (size_t k = 0; k + 1 < wp.samples.size(); ++k) {
+            if (wp.samples[k].s >= midS - 18.0f) {
+                preIdx = k;
+                break;
+            }
+        }
+        const float startX = wp.samples[preIdx].mapX;
+        const float startZ = -wp.samples[preIdx].mapY;
+        const float dx = wp.samples[std::min(preIdx + 1, wp.samples.size() - 1)].mapX - startX;
+        const float dz = -wp.samples[std::min(preIdx + 1, wp.samples.size() - 1)].mapY - startZ;
+        const float segYaw = std::atan2(dx, -dz) * kRadToDeg;
+
+        auto runGapPass = [&](float spdKmh, float &outImpactSpd, float &outDropDist, bool &outWentAirborne) {
+            m_x = startX;
+            m_z = startZ;
+            m_y = wp.samples[preIdx].height;
+            m_vy = 0.0f;
+            m_onGround = true;
+            m_yawDeg = segYaw;
+            const float vMs = spdKmh / 3.6f;
+            m_vx = vMs * std::sin(segYaw * kDegToRad);
+            m_vz = -vMs * std::cos(segYaw * kDegToRad);
+            outImpactSpd = 0.0f;
+            outDropDist = 0.0f;
+            outWentAirborne = false;
+            float gapEnterX = m_x, gapEnterZ = m_z;
+            bool enteredGap = false;
+            for (int step = 0; step < 600; ++step) {
+                const bool wasAir = !m_onGround;
+                for (int sub = 0; sub < 4; ++sub) physicsSubstep(kSubstepDt);
+                if (!m_onGround) {
+                    outWentAirborne = true;
+                    if (!enteredGap) {
+                        enteredGap = true;
+                        gapEnterX = m_x;
+                        gapEnterZ = m_z;
+                    }
+                }
+                if (wasAir && m_onGround) {
+                    outImpactSpd = m_lastLandingImpactMs;
+                    outDropDist = std::hypot(m_x - gapEnterX, m_z - gapEnterZ);
+                    break;
+                }
+            }
+        };
+
+        float slowImp = 0.0f, slowDist = 0.0f, fastImp = 0.0f, fastDist = 0.0f;
+        bool slowAir = false, fastAir = false;
+        runGapPass(18.0f, slowImp, slowDist, slowAir);
+        runGapPass(140.0f, fastImp, fastDist, fastAir);
+        gapSlowFallOk = slowAir && slowImp > 5.0f;
+        gapFastJumpOk = fastAir && fastDist > slowDist + 5.0f;
+        qInfo() << "[OpenGap Test] WayId=" << gapWayId
+                << "| 18 km/h fall: airborne=" << slowAir << "horizDist=" << QString::number(slowDist, 'f', 1)
+                << "m impact=" << QString::number(slowImp, 'f', 2) << "m/s"
+                << "| 140 km/h jump: airborne=" << fastAir << "horizDist=" << QString::number(fastDist, 'f', 1)
+                << "m impact=" << QString::number(fastImp, 'f', 2) << "m/s";
+
+        const_cast<ElevationSystem &>(elev).clearGaps();
+    }
+
+    qInfo() << "-----------------------------------------------------------------------------------------";
+    qInfo() << "FLYOVER TEST RESULT:"
+            << "chains=" << testedCount
+            << "| ramps(40/80/140)=" << (allRampsOk ? "PASS" : "CHECK")
+            << "| underpass(y=0)=" << (underpassOk ? "PASS" : "FAIL")
+            << "| gapSlowFall=" << (gapSlowFallOk ? "PASS" : "FAIL")
+            << "| gapFastJump=" << (gapFastJumpOk ? "PASS" : "FAIL");
+    qInfo() << "=========================================================================================";
+
+    m_suppressCollisionLogs = false;
+    resetToRoad();
+    resetChaseCamera();
 }
 

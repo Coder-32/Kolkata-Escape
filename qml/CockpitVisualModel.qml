@@ -675,19 +675,19 @@ Node {
                 materials: [trimChromeMat]
             }
 
-            // Center Infotainment / Navigation Screen (Facing driver & passenger)
+            // Center Infotainment / Navigation Screen (Raised cleanly in front of dash, tilted toward RHD driver)
             Node {
-                position: Qt.vector3d(0.0, 0.78, -0.65)
-                eulerRotation.x: 15.0
+                position: Qt.vector3d(0.0, 0.92, -0.61)
+                eulerRotation: Qt.vector3d(8.0, -16.0, 0.0)
 
                 Model {
-                    scale: Qt.vector3d(0.0022, 0.0014, 0.0004)
+                    scale: Qt.vector3d(0.0024, 0.0014, 0.0004)
                     source: "#Cube"
                     materials: [dashMat]
                 }
                 Model {
-                    position: Qt.vector3d(0.0, 0.0, 0.003)
-                    scale: Qt.vector3d(0.0020, 0.0012, 0.0001)
+                    position: Qt.vector3d(0.0, 0.0, 0.021)
+                    scale: Qt.vector3d(0.0022, 0.0012, 0.0001)
                     source: "#Cube"
                     materials: [cockpitRoot.radioScreenMat ? cockpitRoot.radioScreenMat : rubberMat]
                 }
@@ -1103,26 +1103,29 @@ Node {
         }
 
         // =========================================================================
-        // 12. CRASH HOOKS: WINDSCREEN CRACK OVERLAY SLOT
+        // 12. CRASH HOOKS: WINDSCREEN STARBURST CRACK OVERLAY
         // (Driven by crackLevel 0..1, opacity 0 when intact)
         // =========================================================================
         Node {
             id: crackOverlayNode
             visible: cockpitRoot.crackLevel > 0.01
-            position: Qt.vector3d(0.0, 1.15, -0.730)
+            position: Qt.vector3d(0.0, 1.10, -0.715)
             eulerRotation.x: 30.0 // Exactly aligns with windscreen angle
 
             Model {
-                scale: Qt.vector3d(0.0145, 0.0044, 0.0002)
-                source: "#Cube"
+                scale: Qt.vector3d(0.0142, 0.0052, 1.0)
+                source: "#Rectangle"
                 materials: [
                     PrincipledMaterial {
                         baseColor: "#ffffff"
-                        opacity: cockpitRoot.crackLevel * 0.75
+                        baseColorMap: Texture {
+                            source: (typeof crashFx !== "undefined" && crashFx) ? crashFx.crackTextureUrl : ""
+                        }
+                        opacity: Math.min(0.95, 0.35 + cockpitRoot.crackLevel * 0.65)
                         alphaMode: PrincipledMaterial.Blend
+                        lighting: PrincipledMaterial.NoLighting
                         roughness: 0.1
-                        cullMode: Material.BackFaceCulling
-                        depthDrawMode: Material.AlwaysDepthDraw
+                        cullMode: Material.NoCulling
                     }
                 ]
             }

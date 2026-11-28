@@ -1,0 +1,21 @@
+{
+  "budgets": {
+    "maxParticleSystems": 12,
+    "maxBeams": 2,
+    "maxShips": 6,
+    "fpsThrottleThreshold": 50.0
+  },
+  "acts": {
+    "PROLOGUE": { "intensity": 3, "endIntensity": 4, "skyIntervalSec": 5.5, "midIntervalSec": 4.5, "nearIntervalSec": 5.0 },
+    "ACT 0":    { "intensity": 3, "endIntensity": 4, "skyIntervalSec": 5.5, "midIntervalSec": 4.5, "nearIntervalSec": 5.0 },
+    "ACT 1":    { "intensity": 3, "endIntensity": 3, "skyIntervalSec": 6.0, "midIntervalSec": 5.0, "nearIntervalSec": 6.0 },
+    "ACT 2":    { "intensity": 4, "endIntensity": 4, "skyIntervalSec": 4.8, "midIntervalSec": 3.8, "nearIntervalSec": 4.2 },
+    "ACT 3":    { "intensity": 4, "endIntensity": 4, "skyIntervalSec": 4.5, "midIntervalSec": 3.5, "nearIntervalSec": 3.8 },
+    "ACT 4":    { "intensity": 5, "endIntensity": 5, "skyIntervalSec": 3.5, "midIntervalSec": 2.6, "nearIntervalSec": 2.8 },
+    "FINALE":   { "intensity": 0, "endIntensity": 0, "skyIntervalSec": 999.0, "midIntervalSec": 999.0, "nearIntervalSec": 999.0 }
+  },
+  "missions": {
+    "DUMMY_M01": 3,
+    "DUMMY_M02": 4
+  }
+}

@@ -1,0 +1,114 @@
+{
+  "entries": [
+    {
+      "name": "Jadavpur University Gate 3",
+      "east_m": null,
+      "north_m": null,
+      "style": "university_gate",
+      "floors": 0,
+      "pickup_east_m": null,
+      "pickup_north_m": null,
+      "notes": "Auto from OSM point & landmarks_manual.json; gate entrance on Raja S.C. Mullick Road."
+    },
+    {
+      "name": "Jadavpur Railway Station",
+      "east_m": null,
+      "north_m": null,
+      "style": "railway_station",
+      "floors": 0,
+      "pickup_east_m": null,
+      "pickup_north_m": null,
+      "notes": "Pickup zone & name board only (full station built in a later stage)."
+    },
+    {
+      "name": "Jadavpur 8B Bus Terminal",
+      "east_m": null,
+      "north_m": null,
+      "style": "bus_terminal",
+      "floors": 0,
+      "pickup_east_m": null,
+      "pickup_north_m": null,
+      "notes": "Pickup zone & name board only (full terminal built in a later stage)."
+    },
+    {
+      "name": "KPC Medical College And Hospital",
+      "east_m": null,
+      "north_m": null,
+      "style": "hospital",
+      "floors": 6,
+      "pickup_east_m": null,
+      "pickup_north_m": null,
+      "notes": "OSM point (198.9, -299.5) + adjacent cluster B370/B369/B371/B372; set pickup_east_m/north_m if exact ambulance gate differs."
+    },
+    {
+      "name": "INOX South City",
+      "east_m": null,
+      "north_m": null,
+      "style": "mall",
+      "floors": 5,
+      "pickup_east_m": null,
+      "pickup_north_m": null,
+      "notes": "Matches INOX point & South City Mall footprint on Prince Anwar Shah Road."
+    },
+    {
+      "name": "South City International School",
+      "east_m": null,
+      "north_m": null,
+      "style": "school",
+      "floors": 3,
+      "pickup_east_m": null,
+      "pickup_north_m": null,
+      "notes": "Matches school point & adjacent 3029 m2 school footprint."
+    },
+    {
+      "name": "Bijoygarh State General Hospital",
+      "east_m": null,
+      "north_m": null,
+      "style": "hospital",
+      "floors": 4,
+      "pickup_east_m": null,
+      "pickup_north_m": null,
+      "notes": "Matches hospital point & cluster around (-716.4, -1017.4)."
+    },
+    {
+      "name": "High Tension Laboratory",
+      "east_m": null,
+      "north_m": null,
+      "style": "laboratory",
+      "floors": 3,
+      "pickup_east_m": null,
+      "pickup_north_m": null,
+      "notes": "Inside JU Campus near Gate 1 / Electrical courtyard."
+    },
+    {
+      "name": "Electrical Engineering Department",
+      "east_m": null,
+      "north_m": null,
+      "style": "laboratory",
+      "floors": 3,
+      "pickup_east_m": null,
+      "pickup_north_m": null,
+      "notes": "Inside JU Campus main EE block."
+    },
+    {
+      "name": "JU shelter area near the gate",
+      "east_m": null,
+      "north_m": null,
+      "style": "shelter",
+      "floors": 1,
+      "pickup_east_m": null,
+      "pickup_north_m": null,
+      "notes": "FILL IF NEEDED: Not in OSM; auto-placed APPROXIMATE shelter bay north of JU Gate 3 avenue."
+    },
+    {
+      "name": "East exit point",
+      "east_m": null,
+      "north_m": null,
+      "style": "checkpoint",
+      "floors": 1,
+      "pickup_east_m": null,
+      "pickup_north_m": null,
+      "notes": "FILL IF NEEDED: Not in OSM; auto-placed APPROXIMATE eastern escape perimeter near GAME_DESIGN coord (2100, -250)."
+    }
+  ]
+}

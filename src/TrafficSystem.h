@@ -7,6 +7,8 @@
 #include <QQuick3DInstancing>
 #include <vector>
 
+class RailwaySystem;
+
 class TrafficSystem : public QObject {
     Q_OBJECT
 
@@ -47,6 +49,8 @@ public:
     ~TrafficSystem() override;
 
     void initialize();
+    void setRailwaySystem(const RailwaySystem *rail) { m_rail = rail; }
+    void setPanicActive(bool panic) { m_panicActive = panic; }
     Q_INVOKABLE void tick(float dt, float camX, float camY, float camZ, bool drivingMode = false);
     Q_INVOKABLE void clearSpawnZone(float cx, float cz, float radius);
 
@@ -85,6 +89,7 @@ public:
         float y = 0.02f;
         float z = 0.0f;
         float yawDeg = 0.0f;
+        float pitchDeg = 0.0f;
         bool active = false;
 
         // Dynamic knockback physics
@@ -104,7 +109,7 @@ public:
     int maxVehicleCount() const { return static_cast<int>(m_vehicles.size()); }
     const VehicleAgent &vehicleAt(int idx) const { return m_vehicles[idx]; }
     void applyVehicleImpulse(int idx, float impX, float impZ, float torqueY);
-    void notifyPlayerCarNear(float carX, float carZ, float speedKmh);
+    void notifyPlayerCarNear(float carX, float carY, float carZ, float speedKmh);
 
 signals:
     void countsChanged();
@@ -118,6 +123,9 @@ private:
         float halfWidth = 4.0f;
         HighwayType highwayType = HighwayType::Secondary;
         bool oneway = false;
+        bool elevated = false;
+        float startHeight = 0.0f;
+        float endHeight = 0.0f;
         std::vector<float> cumDist;
         bool endSignal[2] = {false, false}; // 0=toward fromNode, 1=toward toNode
         bool endNS[2] = {true, true};
@@ -137,6 +145,7 @@ private:
         float phase = 0.0f;
         QColor tint{255, 255, 255};
         float x = 0.0f;
+        float y = 0.16f;
         float z = 0.0f;
         float yawDeg = 0.0f;
         bool active = false;
@@ -147,11 +156,14 @@ private:
     bool isWalkableFootpathPoint(float mx, float my, int selfEdgeIdx) const;
     bool sampleArc(int arcIdx, int dir, float s, float lateralLeft,
                    float &wx, float &wz, float &yawDeg) const;
+    void sampleArcElevation(int arcIdx, int dir, float s, float &outY, float &outPitchDeg) const;
     int pickNextArc(int curArcIdx, int dir, uint32_t &rng) const;
     void spawnVehicleNear(VehicleAgent &v, float camX, float camZ, bool allowClose, uint32_t &rng);
     void spawnPedNear(PedAgent &p, float camX, float camZ, uint32_t &rng);
 
     const MapLoader *m_loader = nullptr;
+    const RailwaySystem *m_rail = nullptr;
+    bool m_panicActive = false;
 
     std::vector<RoadArc> m_arcs;
     QHash<qint64, std::vector<int>> m_nodeArcs;

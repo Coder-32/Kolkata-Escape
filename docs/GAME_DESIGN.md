@@ -10,16 +10,17 @@
 
 ## 1. Executive Summary
 
-*Last Road Out* is a high-tension, story-driven driving survival game set in the detailed, real-world street network of Kolkata, India. Players navigate authentic arterial roads, narrow residential lanes, tram tracks, and the historic campus of Jadavpur University during a rapidly escalating catastrophic seismic anomaly.
+*Last Road Out* is a big, heroic, Hollywood-style driving survival adventure set in the detailed, real-world street network of Kolkata, India. Blending human warmth, dry humour, and banter between Ramesh and Mira with towering sci-fi stakes, players navigate authentic arterial roads, narrow residential lanes, tram tracks, and the historic campus of Jadavpur University as dimensional portals (**"rifts"**) tear open over the city and the **Harvest Armada** begins its assault.
 
-Unlike open-world destruction simulators, *Last Road Out* focuses on desperate evacuation, precision urban navigation, humanitarian rescue, and high-speed escape through crumbling infrastructure.
+Unlike open-world destruction simulators, *Last Road Out* focuses on desperate evacuation, precision urban navigation, humanitarian rescue, Dhoom-style vehicle upgrades, and high-speed escape through crumbling infrastructure.
 
 ### Core Pillars
-1. **Authentic Urban Geometry:** Real OpenStreetMap-derived road networks, kerbs, footpaths, tram rails, institutional campuses, and iconic landmarks.
-2. **Kinetic Driving Survival:** Tight vehicle dynamics calibrated for Kolkata's dense streets, obstacle dodges, sharp alley maneuvers, and emergency detours.
-3. **Compassionate Stakes:** Zero gore. Civilians actively scramble to safety; the challenge lies in reaching stranded groups, managing vehicle durability, beating evacuation clocks, and safely escorting survivors to emergency shelters.
-4. **Fair, Readable Hazards:** Dynamic hazards (fissures, falling structures, collapsed spans) are always telegraphed with clear audio-visual warning zones before impact.
-5. **Rock-Solid Performance:** Guaranteed 60+ FPS on target hardware with procedural textures, 150 m cascaded shadows, and zero external downloads.
+1. **Authentic Urban Geometry:** Real OpenStreetMap-derived road networks, kerbs, footpaths, tram rails, institutional campuses, railway stations, and iconic landmarks.
+2. **Heroic Tone & Human Warmth:** Big, cinematic Hollywood-scale spectacle grounded in friendship, loyalty, and sharp banter between Ramesh, Mira, and the people of Kolkata.
+3. **Kinetic Driving Survival:** Tight vehicle dynamics calibrated for Kolkata's dense streets, elevated flyovers, sharp alley maneuvers, and story-earned Dhoom-style performance & visual upgrades.
+4. **Compassionate Stakes:** Zero gore. Civilians actively scramble to safety; the challenge lies in reaching stranded groups, managing vehicle durability, beating evacuation clocks, and escorting survivors to emergency shelters.
+5. **Fair, Readable Hazards:** Every dynamic strike, collapsing span, and rift hazard is strictly telegraphed with clear audio-visual warning zones before impact.
+6. **Rock-Solid Performance:** Guaranteed 60+ FPS on target hardware with procedural textures & soft VFX, 150 m shadows, and zero external downloads or network access.
 
 ---
 
@@ -87,68 +88,116 @@ Difficulty is chosen upon starting a New Game and serialized inside the save slo
 
 ---
 
-## 4. Narrative & Story Acts
+## 4. Story, Threat, Characters & Acts
 
-### Story Intro Screen Brief
-The Story Mode intro screen presents the following official narrative prologue:
+### 4.1 Title & Tone
+* **Title:** *LAST ROAD OUT*
+* **Tone:** Big, heroic, Hollywood-style adventure with human warmth, banter and humour between **Ramesh** and **Mira**, high stakes, and **no gore**.
 
-> *"Kolkata, an ordinary morning. At Jadavpur University the first classes are about to begin. Then the sky changes. Strange lights fall over the city, the ground splits, and the roads begin to break. You have a car, a city that is coming apart, and people who need you. Rescue them. Find the way out. Escape the city."*
+### 4.2 The Invasion — The Harvest Armada & The Veil
+* **Rifts & Armada:** Portals (**"rifts"**) tear open in the sky over Kolkata, and the **Harvest Armada** pours through: a colossal **Mothership**, **Carriers**, **Dropships**, **Reaper Drones**, **Skitters**, **Walkers**, and towering **Reaper Walkers** (the big boss-class walkers).
+* **Anchor Spires & The Veil:** The Armada plants tall **Anchor** spires across the city that jam electronics, project a dome-shaped energy barrier called **the Veil** around the 5 km city perimeter, and split the ground (**the fracture**).
+* **Enemies (Fictional Machines Only):** Strictly alien war-machines; **no human enemies and no gore**. Defeated machines break apart into glowing irregular shards, soft sparks, dynamic flash light, and smoke.
+  * **Reaper Drone:** Fast flying hunter that pursues vehicles through streets and flyovers.
+  * **Skitter:** Agile ground swarmer operating in packs across station platforms, hospital courtyards, and narrow streets.
+  * **Walker:** Heavily armoured combat walker requiring missiles or heavy ordnance to bring down.
+  * **Reaper Walker:** Giant boss-class war machine guarding critical Anchor sites (CLIMAX 4 at South City).
 
-### Prologue: Morning on Raja S.C. Mullick Road
-* **Setting:** Early morning inside Jadavpur University Main Campus. Golden sunlight filters through banyan and neem trees. Soft morning traffic on Raja S.C. Mullick Road.
-* **Situation:** Arin arrives at JU Gate 2 to meet fellow student and close friend Mira near Prayukti Bhavan. Everything feels normal: morning tea stalls are steaming, students walk along the central spine, buses pull into the 8B terminal.
-* **Gameplay:**
-  - Tutorial on driving controls, steering sensitivity, braking, reverse, and camera toggle (Chase Cam, Hood Cam, Cockpit View).
-  - Low-speed cruise from JU Gate 2 to Prayukti courtyard.
-  - Mira boards the car. Dialogue introduces their impending graduation project and mundane concerns before faint seismic vibrations begin rattling teacups and streetlights.
+### 4.3 Villain — Warlord Kael-Vor, the Harvest King
+* **Appearance & Stature:** A 4.5 m armoured conqueror clad in black-and-gold armour with a glowing crest and wielding a massive energy glaive.
+* **Voice & Presence:** Calm, philosophical, and terrifying: *"Every world is a field. I am the harvest."*
+* **Gameplay Role:** Kael-Vor addresses the entire city through a towering sky broadcast in Act 1 and appears in person **only in scripted scenes** (notably CLIMAX 5 in Act 4). **The player can never defeat him.**
 
-### Act 1: The Initial Fracture
-* **Setting:** Jadavpur Station & 8B Bus Terminal.
-* **Incident:** A sudden deep subterranean tremor rips along the railway corridor. Sirens sound; emergency broadcasts flare up over civil defense radio.
-* **Missions:**
-  1. *Station Rescue:* Drive through Gate 1 onto Raja S.C. Mullick Road, bypass panic-stricken commuter traffic, and reach the stranded commuters at Jadavpur Railway Station platform approach.
-  2. *8B Terminal Evacuation:* Rush across the intersection to the 8B Bus Stand where a damaged transformer and panicked crowds are trapped.
-  3. *Return to the Sanctuary:* Transport survivors through JU Gate 1 into the central campus shelter organized at the Dr. Triguna Sen Auditorium and Aurobindo Bhavan quad.
+### 4.4 Characters
+| Character | Role | Persona & Function |
+|:---|:---|:---|
+| **Ramesh** | Player (Driver & Fighter) | JU engineering student with dry humour; drives a battered red hatchback through the city's collapse and upgrades it into an escape machine. |
+| **Mira** | Medical Student | Calm, brave medical student; treats the injured, joins frontline rescues, and shares warm, witty banter with Ramesh even under fire. |
+| **Prof. Sen** | High Tension Lab Lead, JU | Senior JU researcher who decodes the Anchor spires powering the Veil and stays behind at the lab to build the jammer. |
+| **Rohan** | Prof. Sen's Assistant | Assists lab operations and carries the critical sensor/jammer data core during the evacuation. |
+| **Babu-da** | Tea Stall Owner (JU Gate) | Runs the familiar chai stall at the Jadavpur University gate during the calm morning opening. |
+| **Gopal** | Mechanic (JU Shelter) | Master mechanic at the JU gate emergency shelter who installs every combat and performance upgrade on Ramesh's car. |
+| **Control** | Inspector Dutta (Radio) | Civil defense / police radio coordinator guiding Ramesh through blocked corridors, hazard alerts, and rescue zones. |
 
-### Act 2: Southern Arteries Under Fire
-* **Setting:** Greater Jadavpur network — KPC Medical College, Jadavpur Central Road, South City corridor.
-* **Incident:** Fissures propagate northward. Major civil infrastructure begins buckling. A flyover ramp and canal bridges show critical structural failure.
-* **Missions:**
-  1. *Medical Supplies at KPC:* Navigate congested streets toward KPC Medical College & Hospital to secure emergency medical packs and an injured doctor.
-  2. *The South City Crowd:* Cut through back alleys to evacuate stranded youth and mall workers as main avenue asphalt fractures.
-  3. *School Escort:* Reach a stranded primary school minibus near Jadavpur Vidyapith; guide them along alternate non-collapsed secondary roads back to the JU sanctuary.
-* **Hazards Introduced:** Falling commercial hoardings, road chasm fissures, crumbling masonry walls, and bridge collapse bottlenecks requiring alternate routing.
+### 4.5 Story Acts
+* **Prologue:**
+  * Calm morning at the Jadavpur University gate (Babu-da's tea stall, students arriving, ordinary traffic).
+  * Phone call from Prof. Sen about erratic instrument readings in the High Tension Lab.
+  * Dimensional portals tear open over the city and the **Harvest Armada** arrives (cinematic).
+* **Act 1 — THE RIFT:**
+  * Drive to **Jadavpur Railway Station**; an orbital strike hits just as a packed local train pulls in (**derailment, platform stampede — CLIMAX 1**).
+  * Rescue stranded commuters alongside **Mira**.
+  * **Kael-Vor** delivers his sky broadcast across Kolkata.
+  * High-speed **Reaper Drone** chase back to the **JU shelter**; the campus gate slams shut behind Ramesh's car.
+  * **Garage Upgrade (Gopal):** **Nitro** (`N`) installed.
+* **Act 2 — BREAKING ROADS:**
+  * Escort the stranded **8B bus** and rescue the injured at **KPC Medical College & Hospital**.
+  * **FIRST ESCAPE ATTEMPT (East):** Ramesh drives east toward the exit, slams into **the Veil**, and the car is hurled backward.
+  * **Prof. Sen** reveals the truth: **the Veil** is powered by the **Anchor** spires across Kolkata.
+  * Elevated **flyover** chase and collapsing deck set piece (**CLIMAX 2**), followed by rescuing the **South City** crowd and school group.
+  * **Garage Upgrades (Gopal):** **Armour** and **Turbo Engine**.
+* **Act 3 — THE SIGNAL:**
+  * Rendezvous at **Prof. Sen's High Tension Lab** to retrieve the **data core** and finalize the plan: destroy all **3 Anchors**.
+  * **Prof. Sen** stays behind at JU to build a jammer against the Anchor network; **Rohan** helps relay the core.
+  * **CLIMAX 3:** **Mira** is trapped inside a stalled train at **Jadavpur Station**; rescue her from the crowded platform.
+  * Destroy **Anchor 1** on foot, then assault **Anchor 2** using car-mounted missiles.
+  * **CLIMAX 4:** Boss battle against a giant **Reaper Walker** at **South City** to bring down **Anchor 3**.
+  * **Garage Upgrades (Gopal):** **Roof Missile Pod**, **EMP**, **Jump Boosters** (`J`), and **Body Kit**.
+* **Act 4 — LAST ROAD OUT:**
+  * **The Veil** weakens as the jammer engages and the final eastern corridor opens.
+  * **Garage Upgrades (Gopal):** **Overdrive** (`L`) and **Shield** (`K`).
+  * Final high-speed eastern escape with the **fracture wave** tearing open the road behind and the **Armada** closing in overhead.
+  * **CLIMAX 5:** At the city exit perimeter, **the Veil flares shut** and **Warlord Kael-Vor** lands in person — he wrecks the car and corners **Ramesh**.
+* **FINALE (Secret):**
+  * The sky splits with a colossal thunderstorm, and an unexpected guardian arrives and destroys the Armada and Warlord Kael-Vor.
+  * Dawn breaks with rain falling softly over Kolkata; dynamic **Epilogue** determined by the **total number of people saved** throughout the campaign.
 
-### Act 3: The Data of Jadavpur
-* **Setting:** Jadavpur University Internal Campus (Nightfall/Dust Storm atmosphere).
-* **Incident:** Radio signals fade. Civil Defense informs Arin that the epicentral frequency pattern was recorded by Prof. Sen's specialized seismic monitoring array housed inside the High Tension Laboratory / Electrical Engineering Department.
-* **Missions:**
-  1. *Campus Traverse:* Race across the internal university roadways past fallen trees and damaged boundary walls to the High Tension Lab.
-  2. *Retrieve the Arrays:* Hold position in the courtyard while Prof. Sen finishes backing up the sensor data telemetry.
-  3. *Save the Professor:* Evacuate Prof. Sen and his equipment before structural collapse seals the building.
-
-### Act 4: The Final Road Out
-* **Setting:** Eastern escape corridor toward EM Bypass / Eastern boundary.
-* **Incident:** The ground fracture expands into an unstoppable propagating collapse wave tearing through South Kolkata.
-* **Missions:**
-  1. *The Run for the Boundary:* High-speed gauntlet east along Jadavpur Central Road / Prince Anwar Shah connector / Eastern arterial avenues.
-  2. *Dynamic Pursuit Hazard:* The collapse wave chases the player from behind; lingering or stalling means instant vehicle entrapment.
-  3. *The Last Leap:* Navigate past collapsing flyover pillars and detour around road sinkholes to cross the final perimeter safety checkpoint.
-
-### Epilogue: Dawn Over the Wetlands
-* **Setting:** Perimeter hill overlooking the eastern Kolkata wetlands at dawn.
-* **Resolution:** The vehicle halts at the military disaster relief staging area. Mira, Prof. Sen, and the rescued passengers disembark. Radio confirms that the sensor telemetry allows regional command to map safe evacuation corridors for the rest of the city. Camera pans up into the morning haze as emergency helicopters fly overhead.
+### 4.6 Strict Surprise Rule (Secret Finale)
+> [!CAUTION]
+> **MANDATORY SPOILER SHIELD:** The finale hero must **NOT** be named, shown, quoted, or hinted at anywhere before the finale mission begins:
+> - **Forbidden everywhere prior to the finale mission:** Story slides, dialogue, subtitles, radio chatter, mission titles/descriptions, menus, loading tips, codex entries, UI tooltips, player-visible filenames, and world/minimap markers.
+> - **Lazy Loading:** All finale-specific 3D meshes, textures, particle effects, and audio/dialogue assets load **only when the finale mission starts**.
 
 ---
 
-## 5. Characters & Voice
+## 5. Upgrades, VFX Rules & Mission Flow Rules
 
-| Character | Role | Persona & Function |
-|:---|:---|:---|
-| **Arin** | Protagonist & Driver | Engineering student; calm under pressure, pragmatic, focused on vehicle preservation and safe routing. Speaks sparingly during high-intensity driving. |
-| **Mira** | Co-passenger & Navigator | Quick-witted, observant; tracks the radio, calls out hazards in advance according to difficulty warning windows, manages GPS detours, and calms passengers. |
-| **Prof. Sen** | High Tension Lab Lead | Veteran academic; stubborn and dedicated to research; realizes the scientific gravity of the seismic anomaly and provides vital technical context. |
-| **Control** | Emergency Radio Operator | Distant civil defense voice heard through crackling vehicle AM radio; broadcasts evacuation corridor status, road closure alerts, and priority rescue requests. |
+### 5.1 Car Upgrades (Dhoom-Style, Story-Earned via Gopal's Garage)
+Performance, defensive, weapon, and visual upgrades are unlocked progressively through the Acts—never random:
+* **Active & Performance Systems:**
+  * **Nitro (`N`):** Act 1 — Sudden burst acceleration with blue/amber plasma exhaust trails.
+  * **Armour:** Act 2 — Reinforced chassis plates raising collision and hazard survivability.
+  * **Turbo Engine:** Act 2 — Higher top speed, sharper spool torque, and turbo blow-off cue.
+  * **Roof Missile Pod:** Act 3 — Lock-on roof launcher for clearing Walkers, Drones, and Anchor targets.
+  * **EMP:** Act 3 — Radial electromagnetic pulse disabling nearby drones, skitters, and incoming lock-ons.
+  * **Jump Boosters (`J`):** Act 3 — Underbody thrusters for clearing fissures, roadblocks, and broken flyover gaps.
+  * **Overdrive (`L`):** Act 4 — Maximum speed/handling surge with high-contrast motion bloom and turbine roar.
+  * **Shield (`K`):** Act 4 — Temporary energy deflector absorbing incoming strikes and fracture debris.
+* **Visual Customization (4 Progressive Tiers):**
+  * **Body Kit** (Tier 1–4 aerodynamic splitters, wide arches, diffuser, aggressive aero)
+  * **Paint** (Tier 1–4 metallic/pearlescent finishes)
+  * **Underglow** (Tier 1–4 soft ground light pools)
+  * **Spoiler** (Tier 1–4 street lip to multi-plane GT wing)
+  * **Exhaust** (Tier 1–4 twin pipes to titanium quad outlets with pulse flame)
+
+### 5.2 VFX Rules
+* **Prohibited:** **No cube debris**, **no hard-edged particles**, and **no flat unlit effects**.
+* **Required Procedural VFX:**
+  * Soft, feathered alpha particles and smooth billboard sprites generated procedurally (`smoke`, `dust`, `mist`, `plasma`).
+  * Additive glow passes and subtle bloom on thrusters, shields, Veil barriers, EMP bursts, Rift portals, and weapon discharges.
+  * Irregular non-cubic angular shard meshes for glass, masonry chips, and destroyed Harvest machine plates.
+  * Dynamic transient lights (`PointLight`) for muzzle flashes, explosions, sparks, Nitro/Overdrive jets, and Veil impacts.
+
+### 5.3 Mission Flow & Marker Rules
+* **Deterministic Progression:** **Nothing appears at random.** All encounters, hazards, waves, cutscenes, and transmissions trigger strictly from authored mission/event definitions.
+* **Strict Marker Discipline:** World markers, pulsing `PickupZone` circles, vertical beacons, and 3D/minimap route chevrons/arrows exist **only as part of an active mission step** during story gameplay.
+* **Clean Non-Mission Modes:** Mission markers, pickup rings, danger circles, and story routes must **never** appear in the Main Menu, cinematics, story slides, or Explore Map (sandbox), except when explicitly toggled via debug galleries (`F4`).
+
+### 5.4 Story & Gameplay Safety Rules
+1. **Telegraphed Disasters:** All orbital strikes, falling pods, fissures, and collapses are strictly telegraphed (`4.5 s` Easy / `3.0 s` Normal / `2.0 s` Hard) with warning markers and audio cues before impact.
+2. **Checkpoints:** Automatic checkpoints at the start of every mission and mid-mission on Easy/Normal (mission start only on Hard).
+3. **Pickup Zones:** Mission rescue and interaction targets always use explicit road/platform `PickupZone` triggers—never raw building meshes.
+4. **No Gore / Civilian Safety:** Zero gore; fictional alien machine enemies only; civilians actively dodge vehicles.
 
 ---
 
@@ -162,13 +211,19 @@ The Story Mode intro screen presents the following official narrative prologue:
   - *Pavement/Footpath:* Low traction, raised kerb bump on entry/exit.
   - *Tram Tracks:* Wet metallic slip when braking over steel rails.
   - *Earth/Grass (Campus/Parks):* Reduced acceleration, longer braking lines.
-* **Control Scheme:**
-  - `W` / `Up Arrow`: Throttle (Linear acceleration with gear torque curve).
-  - `S` / `Down Arrow`: Brake / Reverse.
-  - `A` / `D` or `Left` / `Right`: Smooth progressive steering with speed-sensitive damping.
-  - `Space`: Handbrake (initiates rear wheel break-away for hairpins).
-  - `C`: Cycle Cameras (Chase Cam, Hood Cam, Cockpit View).
-  - `R`: Reset vehicle orientation (if rolled over, with 2s penalty).
+* **Control Scheme (Driving & On-Foot):**
+  - `WASD` / Arrow Keys: Drive (throttle, brake/reverse, steer) in car, or move on foot (`PlayerCharacter`).
+  - `Mouse Look`: Free camera look / third- & first-person aiming.
+  - `E`: Enter / exit vehicle, or interact with NPCs, vendors, and world triggers.
+  - `Q`: Open weapon wheel (switch between Arc Pistol, Rocket Launcher, and car missiles).
+  - `Left Mouse`: Fire equipped weapon / vehicle ordnance.
+  - `Right Mouse`: Aim / lock-on targeting.
+  - `Space`: Handbrake (car drift/hairpins) or Jump (on foot).
+  - `C`: Cycle Cameras (Chase Cam, Cockpit View, Hood Cam).
+  - `V`: Cycle Drive Mode (`CITY`, `SPORT`, `TURBO`).
+  - `Tab`: Toggle full-screen city map overlay.
+  - `T` / `Shift` / `Ctrl`: Toggle Auto/Manual transmission and shift gears (`1`–`6`).
+  - `R`: Reset vehicle orientation to road (if rolled/stuck).
   - `F2`: Toggle between free-fly orbital camera and vehicle driving (in Explore Map mode).
 
 ### 6.2 Vehicle Health & Durability
@@ -282,159 +337,56 @@ All mission locations use verified coordinates relative to the project origin (`
 
 ## 10. Technical Constraints & Design Principles
 
-1. **60+ FPS Hard Floor:** Target frame time $\le 16.6\text{ ms}$ at all times on the benchmark hardware. Never drop below 55 FPS even during multi-car traffic or particle hazard events.
-2. **Procedural Autonomy:**
-   - 100% procedural textures, heightmaps, skyboxes, and atlases.
-   - Zero external binary assets, zero third-party downloads, zero network requests during runtime.
-3. **Shadow Budget:**
-   - Directional sunlight shadow map distance strictly limited to 150 m from the active camera rig.
-   - Geometry beyond 150 m has shadows culled automatically.
+1. **60+ FPS Hard Floor:** Target frame time $\le 16.6\text{ ms}$ at all times (60+ FPS guaranteed during driving, combat, crowd simulation, and disaster waves). **Report measured FPS after every implementation task.**
+2. **Procedural Content Only:**
+   - 100% procedural textures, heightmaps, skyboxes, character/machine meshes, audio, and atlases.
+   - **No external downloads** and **no network access** at runtime or build time.
+3. **Shadow Budget (150 m):**
+   - Directional sunlight shadows strictly limited to **within 150 m** of the active camera rig; beyond 150 m shadows are culled automatically.
 4. **Tile Streaming Preservation:**
    - Maintain the existing $500\text{ m} \times 500\text{ m}$ background tile streaming architecture without hitching during high-speed driving ($> 80\text{ km/h}$).
-5. **Clean Modular Isolation:** Every game subsystem is decoupled into a focused, single-responsibility C++ class exposed cleanly to QML via declarative context properties or invokable methods.
+5. **Small Modules:** Every game subsystem is kept as a small, focused, single-responsibility C++/QML module exposed cleanly to QML.
 
 ---
 
-## 11. ARCHITECTURE: Subsystem Modules Specification
+## 11. ARCHITECTURE: Systems & Subsystem Modules
 
-The following 13 C++ / QML modules are proposed for seamless integration into the existing codebase without rewriting stages 1–3:
+All gameplay, rendering, AI, and story features are organized into the following small, decoupled C++ / QML **SYSTEMS (modules)**:
 
-```
-                                  +---------------------+
-                                  |    GameManager      |
-                                  |   (State Machine)   |
-                                  +----------+----------+
-                                             |
-         +-----------------+-----------------+-----------------+-----------------+
-         |                 |                 |                 |                 |
-+--------v-------+ +-------v-------+ +-------v-------+ +-------v-------+ +-------v-------+
-| MissionSystem  | | DisasterSystem| | DialogueSystem| | CutsceneSystem| |  SaveSystem   |
-+--------+-------+ +-------+-------+ +-------+-------+ +-------+-------+ +-------+-------+
-         |                 |                 |                 |                 |
-         +-----------------+--------+--------+-----------------+-----------------+
-                                    |
-                         +----------v----------+
-                         |   EventScheduler    |
-                         +----------+----------+
-                                    |
-         +-----------------+--------+--------+-----------------+
-         |                 |                 |                 |
-+--------v-------+ +-------v-------+ +-------v-------+ +-------v-------+
-|VehicleControl- | |   CameraRig   | |    Minimap    | |   HUD View    |
-|     ler        | | & CockpitView | |   Component   | |  & Dialogues  |
-+--------+-------+ +-------+-------+ +-------+-------+ +-------+-------+
-         |                 |                 |                 |
-         +-----------------+-----------------+-----------------+
-                                    |
-                         +----------v----------+
-                         |    LandmarkAudit    |
-                         |  (Verification Tool)|
-                         +---------------------+
-```
-
-### Module 1: `VehicleController` (`src/VehicleController.h`, `.cpp`)
-* **Role:** Player vehicle physics simulation, impulse collisions, and wheel-surface traction resolution.
-* **Key Responsibilities:**
-  - Raycast suspension simulation over road, kerb, and footpath elevations.
-  - Linear acceleration, dynamic gear ratios, engine braking, aerodynamic drag, and friction circles.
-  - Directional damage model, impact impulse resolution, handbrake slide dynamics, and mesh deformation hooks.
-  - Exposes QML properties: `speedKmh`, `engineRpm`, `health`, `steeringAngle`, `heading`, `position`, `gear`, `handbrakeActive`.
-
-### Module 2: `CameraRig` (`src/CameraRig.h`, `.cpp`)
-* **Role:** Adaptive camera positioning, spring-damper following, and cinematic transition coordinator.
-* **Key Responsibilities:**
-  - *Chase View:* Smooth lag-follow behind player car with look-ahead targeting vehicle velocity vector.
-  - *Bumper / Hood View:* Crisp low-slung perspective for intense high-speed street driving.
-  - *Cinematic View:* Scripted tracking during mission cutscenes and telegraphed hazard events.
-  - Directional impact impulse shake decaying over 0.4 seconds upon collisions.
-  - Collision avoidance: Pulls camera closer if buildings or wall meshes obstruct line of sight.
-
-### Module 3: `CockpitView` (`qml/CockpitView.qml`)
-* **Role:** Immersive interior view from the driver's perspective.
-* **Key Responsibilities:**
-  - 3D dashboard model with illuminated procedural speedometer and tachometer needles.
-  - Rearview and side mirror reflections.
-  - Windshield rain/dust vibration shaders and progressive spiderweb cracked glass overlays tied to health.
-
-### Module 4: `Minimap` (`src/Minimap.h`, `.cpp`, `qml/Minimap.qml`)
-* **Role:** Real-time navigation radar overlay in the HUD corner.
-* **Key Responsibilities:**
-  - High-performance 2D orthographic renderer utilizing the existing `MapLoader` road graph.
-  - Renders player cursor, orientation cone, active waypoint route line (toggled off on Hard difficulty), and hazard warning radius circles.
-  - Dynamic scale switching ($150\text{ m}$ radius in alleys vs $400\text{ m}$ on primary avenues).
-
-### Module 5: `GameManager` (`src/GameManager.h`, `.cpp`)
-* **Role:** High-level game state machine governing session lifecycle.
-* **Key States:**
-  - `State::Boot` $\rightarrow$ `State::MainMenu` $\rightarrow$ `State::ExploreMap` $\rightarrow$ `State::IntroScreen` $\rightarrow$ `State::Cutscene` $\rightarrow$ `State::Gameplay` $\rightarrow$ `State::DialoguePause` $\rightarrow$ `State::MissionSuccess` $\rightarrow$ `State::GameOver` $\rightarrow$ `State::Victory`.
-* **Key Responsibilities:**
-  - Manages transitions, loads Acts, handles save slot selection, coordinates pause/resume, and orchestrates instant checkpoint reloading.
-
-### Module 6: `MissionSystem` (`src/MissionSystem.h`, `.cpp`)
-* **Role:** Objective tracking, passenger manifest, and win/loss verification.
-* **Key Responsibilities:**
-  - Parses JSON mission manifests containing stage goals, timers, passenger quotas, and zone coordinates.
-  - Applies difficulty multipliers to countdown timers.
-  - Spawns active `PickupZone` volumes and validates parking dwell time ($\ge 2\text{ s}$).
-  - Triggers mid-mission checkpoints and fires signals upon objective completion or expiry.
-
-### Module 7: `DialogueSystem` (`src/DialogueSystem.h`, `.cpp`, `qml/DialogueBox.qml`)
-* **Role:** Narrative delivery through in-car radio communications and conversational subtitles.
-* **Key Responsibilities:**
-  - Queue-based dialogue engine with character portraits, speaker tags, and audio beep/squawk triggers.
-  - Priority overrides (urgent disaster warnings interrupt routine passenger banter).
-  - Text typewriter effect with configurable reading speeds and auto-dismiss timers.
-
-### Module 8: `CutsceneSystem` (`src/CutsceneSystem.h`, `.cpp`)
-* **Role:** Scripted camera tracks and in-engine cinematic vignettes.
-* **Key Responsibilities:**
-  - Keyframed camera fly-bys for Act introductions (e.g., initial tremor at Jadavpur Station).
-  - Interpolates camera position, orientation, and FOV smoothly into active gameplay without visual cuts or hitching.
-
-### Module 9: `EventScheduler` (`src/EventScheduler.h`, `.cpp`)
-* **Role:** Time-stamped and spatial-trigger event coordinator.
-* **Key Responsibilities:**
-  - Evaluates player distance to trigger boundaries and mission elapsed timers.
-  - Dispatches coordinated events (e.g., *When player crosses E -80, N 120 and Act == 2 $\rightarrow$ fire KPC transformer explosion*).
-
-### Module 10: `DisasterSystem` (`src/DisasterSystem.h`, `.cpp`)
-* **Role:** Procedural disaster generation and hazard warning telegraphing.
-* **Key Responsibilities:**
-  - Spawns dynamic road fissure meshes, falling debris models, and ground hazard decals.
-  - Enforces the difficulty-dependent telegraph window (Easy: 4.5s, Normal: 3.0s, Hard: 2.0s) before physics collapse.
-  - Updates road routing availability dynamically so the `Minimap` reflects blocked streets.
-
-### Module 11: `SaveSystem` (`src/SaveSystem.h`, `.cpp`)
-* **Role:** Local persistence of game progress, 3 save slots, vehicle status, and user settings.
-* **Key Responsibilities:**
-  - Serializes state into atomic JSON files (`cache/savegame_slot1.json`, etc.).
-  - Stores: save slot ID, chosen difficulty, current Act, active checkpoint index, passenger counts, vehicle health, and best times.
-  - Provides instantaneous, seamless restore on player respawn.
-
-### Module 12: `HUD` (`qml/HUD.qml`)
-* **Role:** Consolidated in-game user interface overlay.
-* **Key Responsibilities:**
-  - Digital & analog speedometer dial, gear indicator, and damage integrity bar.
-  - Active mission objective card with real-time countdown timer.
-  - Passenger seats indicator (showing boarded survivors).
-  - Mini-radio dialogue card at top-center and warning flash indicators during telegraphed hazards.
-
-### Module 13: `LandmarkAudit` (`src/LandmarkAudit.h`, `.cpp`)
-* **Role:** Quality assurance verification tool and coordinate validation inspector.
-* **Key Responsibilities:**
-  - Automated startup audit checking that all 17 mission hubs and gates exist within $\le 1.0\text{ m}$ of their designated OSM road kerbs.
-  - Validates that pickup zones do not intersect solid building geometry or impassable water bodies.
-  - Can be toggled on/off in debug mode to visualize trigger spheres and hazard bounding boxes directly in 3D.
+1. **`VehicleController`** (`src/VehicleController.h`, `.cpp`): 120 Hz vehicle arcade physics, 6-gear drivetrain, drive modes (`CITY`/`SPORT`/`TURBO`), surface traction, steering/pedal state, and car missile mount hooks.
+2. **`CameraRig`** (`src/CameraRig.h`, `.cpp`): Chase spring-arm, hood cam, on-foot follow/aim cam, cinematic cutscene camera, impact shake, and obstacle collision pull-in.
+3. **`CockpitView`** (`qml/CockpitVisualModel.qml`): Right-hand drive (RHD) 3D interior, rotating steering wheel, animated speedometer/tachometer needles, digital MFD, mirrors, and progressive glass cracks.
+4. **`Minimap` and GPS routing** (`src/Minimap.h`, `.cpp`, `qml/Minimap.qml`): Real-time HUD radar and full-map (`Tab`) view with A* GPS routing over the OSM road graph, dynamic roadblock detours, and Hard-mode route hiding.
+5. **`ElevationSystem` (flyovers)** (`src/ElevationSystem.h`, `.cpp`): Multi-level road heights, elevated flyover decks, ramps, gap-jump geometry, and vertical collision resolution.
+6. **`CrashSystem`** (`src/CrashSystem.h`, `.cpp`): Impulse-based collision solver, directional damage, panel denting, glass cracking, hit-stop, and sparks/smoke/debris FX.
+7. **`GameManager`** (`src/GameManager.h`, `.cpp`): Top-level state machine (`Boot`, `MainMenu`, `ExploreMap`, `IntroScreen`, `Cutscene`, `Gameplay`, `DialoguePause`, `MissionSuccess`, `GameOver`, `Victory`) and checkpoint reload coordinator.
+8. **`MissionSystem`** (`src/MissionSystem.h`, `.cpp`): Act/mission progression, difficulty-scaled timers, `PickupZone` dwell validation, escort/boss objective tracking, and survivor count tracking for the Epilogue.
+9. **`DialogueSystem`** (`src/DialogueSystem.h`, `.cpp`, `qml/DialogueBox.qml`): Priority-queued character radio/banter dialogue (Ramesh, Mira, Prof. Sen, Rohan, Babu-da, Gopal, Control/Inspector Dutta).
+10. **`CutsceneSystem`** (`src/CutsceneSystem.h`, `.cpp`): Keyframed in-engine camera tracks and scripted set-piece framing (Prologue rift arrival, derailment, Kael-Vor broadcast & Act 4 ambush, flyover collapse, endings).
+11. **`EventScheduler`** (`src/EventScheduler.h`, `.cpp`): Spatial and time-stamped trigger dispatcher coordinating mission beats, ambush spawns, and set-piece transitions.
+12. **`DisasterSystem`** (`src/DisasterSystem.h`, `.cpp`): Harvest Armada rifts, falling pods, Anchor spire fracture fields, Veil domes, telegraphed warning decals/audio ($2.0\text{ s} - 4.5\text{ s}$ by difficulty), ground splitting, flyover collapse, and Act 4 fracture chase wave.
+13. **`SaveSystem`** (`src/SaveSystem.h`, `.cpp`): Atomic JSON persistence for 3 save slots (difficulty, Act, checkpoint, rescued survivor count, unlocked upgrades/weapons, health).
+14. **`RailwayStation` and `TrainSystem`** (`src/RailwayStation.h`, `.cpp`, `src/TrainSystem.h`, `.cpp`): Jadavpur Railway Station platforms/tracks, moving and derailed local train cars, and Act 1 / Act 3 train set-piece states.
+15. **`CrowdSystem`** (`src/CrowdSystem.h`, `.cpp`): Dense station platform and campus commuter crowds, panic/stampede steering, and non-violent vehicle dodging behavior.
+16. **`VendorSystem`** (`src/VendorSystem.h`, `.cpp`): Interactive campus/shelter stations including Babu-da's tea stall (JU gate) and Gopal's mechanic bay (car repairs, Dhoom-style upgrades, missile reloads at JU shelter).
+17. **`PlayerCharacter` (on foot)** (`src/PlayerCharacter.h`, `.cpp`): Third/first-person on-foot locomotion (`WASD`, `Space` jump, mouse aim, `E` enter/exit car and interact) for KPC Medical College, station platform combat, and Anchor 1 assault.
+18. **`NpcSystem` and `NpcTasks`** (`src/NpcSystem.h`, `.cpp`, `src/NpcTasks.h`, `.cpp`): Named companion/story AI behaviors (Mira treating injured and following, Rohan carrying the data core, Prof. Sen at the High Tension Lab, rescued civilians boarding/following).
+19. **`WeaponSystem`** (`src/WeaponSystem.h`, `.cpp`): Weapon wheel (`Q`), aiming/lock-on (Right Mouse), firing (Left Mouse), **Arc Pistol**, **Rocket Launcher**, and **Roof Missile Pod**.
+20. **`EnemySystem`** (`src/EnemySystem.h`, `.cpp`): Harvest Armada machine AI, spawning, weak points, Anchor spires, and procedural soft VFX destruction (zero gore) for **Reaper Drone**, **Skitter**, **Walker**, and **Reaper Walker** boss.
+21. **`HUD`** (`qml/HUD.qml`): Unified driving & on-foot overlay showing speedometer/RPM/gear, health, Nitro/EMP/Jump/Overdrive/Shield cooldowns, weapon wheel/ammo, minimap, passenger rescue counter, dialogue box, and telegraphed hazard alerts.
+* *(Verification Tooling)* **`LandmarkAudit`** (`src/LandmarkAudit.h`, `.cpp`): Startup coordinate and pickup-zone audit verifying alignment with OSM road kerbs.
 
 ---
 
 ## 12. Verification & Quality Standards
 
-Before declaring any future implementation step complete, the following checklist must be satisfied:
-* [ ] **Compilation:** Zero warnings, zero errors on Qt 6.11.1 MinGW 64-bit (`cmake --build`).
-* [ ] **Target Frame Rate:** Measured runtime FPS $\ge 60$ at street level and elevated views.
+Before declaring any implementation step complete, the following checklist must be satisfied:
+* [ ] **Compilation:** Zero warnings, zero errors with Qt 6 + CMake (`cmake --build`).
+* [ ] **Target Frame Rate:** Measured runtime **FPS $\ge 60$** at street level, combat, and elevated views. **Report FPS after each task.**
+* [ ] **Shadow Budget:** Shadows strictly within **150 m**.
+* [ ] **Procedural & Offline Purity:** Procedural content only; **no downloads**, **no network access**.
+* [ ] **VFX Compliance:** No cube debris, no hard-edged particles, no flat unlit effects; only procedural soft sprites, irregular shards, additive glow/bloom, and dynamic lights.
 * [ ] **Visual Integrity:** No z-fighting, no inverted/mirrored textures, no clipping into building geometry.
-* [ ] **Telegraphing Compliance:** Every hazard adheres to difficulty telegraphing thresholds ($2.0\text{ s} - 4.5\text{ s}$).
-* [ ] **Collision Realism:** Obstacles react according to physical classification (buildings immovable, trees resistant, traffic dynamic, small props breakable). Zero gore.
-* [ ] **Asset Purity:** Zero downloaded external files; all textures, audio, and meshes generated procedurally in C++.
-* [ ] **Performance Reporting:** Exact FPS, triangle count, and memory footprint logged and reported to the user after every task.
+* [ ] **Telegraphing Compliance:** Every disaster/hazard is telegraphed before impact ($2.0\text{ s} - 4.5\text{ s}$ by difficulty).
+* [ ] **Strict Surprise Rule & Marker Rules:** Finale hero completely unreferenced until finale mission starts; markers/routes appear only during active mission steps.
+* [ ] **No Gore / Fictional Machines Only:** Only Harvest Armada machine enemies breaking into irregular shards, sparks, and soft smoke; zero human enemies, zero gore; pedestrians dodge vehicles.

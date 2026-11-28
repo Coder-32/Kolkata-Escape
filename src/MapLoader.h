@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ElevationSystem.h"
+#include "LandmarkAudit.h"
 #include "MapData.h"
 #include <QColor>
 #include <QHash>
@@ -67,12 +69,13 @@ struct TileContent {
     std::vector<ClippedTri2D> clippedParkTris;
     std::vector<int> treeIndices;
     std::vector<int> signalIndices;
+    std::vector<std::pair<int, int>> elevatedSegs; // (edgeIndex, sampleIdx) in ElevationSystem
 
     bool isEmpty() const {
         return buildingIndices.empty() && roadSegments.empty() && railSegments.empty() &&
                waterLineSegments.empty() && waterPolyIndices.empty() && parkIndices.empty() &&
                clippedWaterTris.empty() && clippedParkTris.empty() && treeIndices.empty() &&
-               signalIndices.empty();
+               signalIndices.empty() && elevatedSegs.empty();
     }
 };
 
@@ -92,9 +95,14 @@ public:
     bool load();
 
     const MapData &mapData() const { return m_mapData; }
+    const ElevationSystem &elevationSystem() const { return m_elevation; }
+    ElevationSystem &elevationSystem() { return m_elevation; }
+    const LandmarkAudit &landmarkAudit() const { return m_landmarkAudit; }
+    LandmarkAudit &landmarkAudit() { return m_landmarkAudit; }
     const std::vector<BuildingInfo> &buildingInfos() const { return m_buildingInfos; }
     const QHash<qint64, int> &nodeDegrees() const { return m_nodeDegrees; }
     const std::vector<bool> &suppressedBuildings() const { return m_suppressedBuildings; }
+    int railRemovedBuildingsCount() const { return m_railRemovedBuildingsCount; }
     const TileContent *tileContent(const TileKey &key) const;
     std::vector<TileKey> allTileKeys() const;
 
@@ -112,8 +120,11 @@ private:
     void bucketFeaturesIntoTiles();
 
     MapData m_mapData;
+    ElevationSystem m_elevation;
+    LandmarkAudit m_landmarkAudit;
     std::vector<BuildingInfo> m_buildingInfos;
     std::vector<bool> m_suppressedBuildings;
+    int m_railRemovedBuildingsCount = 0;
     std::vector<BuildingExclusionZone> m_exclusions;
     std::vector<LandmarkPointEx> m_allLandmarksEx;
     QHash<qint64, int> m_nodeDegrees;

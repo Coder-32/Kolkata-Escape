@@ -114,11 +114,36 @@ public:
     const std::vector<PropInstanceSpec> &allLamps() const { return m_allLamps; }
     const std::vector<QPointF> &allStreetTrees() const { return m_allStreetTrees; }
     const std::vector<PropInstanceSpec> &allSignals() const { return m_allSignals; }
+    const std::vector<PropInstanceSpec> &allStalls() const { return m_allStalls; }
+    const std::vector<PropInstanceSpec> &allUmbrellas() const { return m_allUmbrellas; }
+
+    // Crash realism prop reactions (animated falling lamps, flying stalls/umbrellas)
+    void tick(float dt);
+    bool hitLampPost(float wx, float wz, float speedKmh, float dirX, float dirZ);
+    bool hitBreakableProp(float wx, float wz, float vx, float vz, QColor *outColor = nullptr);
 
 signals:
     void countsChanged();
 
 private:
+    struct FallingLampAnim {
+        int lampIdx = -1;
+        float progress = 0.0f;
+        float targetAngle = 10.0f; // ~10 deg dent, ~84 deg full fall
+        float dirX = 0.0f;
+        float dirZ = 1.0f;
+        bool done = false;
+    };
+
+    struct FlyingPropAnim {
+        bool isUmbrella = false;
+        int propIdx = -1;
+        float baseY = 0.0f;
+        float vx = 0.0f, vy = 0.0f, vz = 0.0f;
+        float vrx = 0.0f, vry = 0.0f, vrz = 0.0f;
+        float age = 0.0f;
+        bool done = false;
+    };
     void ensureHoardingTexture();
     void buildUnitMeshes();
     void generateCityPlacements();
@@ -155,6 +180,9 @@ private:
     float m_lastUpdateX = 1e9f;
     float m_lastUpdateY = 1e9f;
     float m_lastUpdateZ = 1e9f;
+    bool m_forceUpdate = false;
+    std::vector<FallingLampAnim> m_fallingLamps;
+    std::vector<FlyingPropAnim> m_flyingProps;
 
     int m_trisLamp = 0;
     int m_trisWire = 0;

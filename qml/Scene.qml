@@ -12,9 +12,38 @@ Window {
 
     // Game mode: Driving Car vs Free-Fly Camera (toggle with F2)
     property bool drivingMode: true
+    property real menuClock: 0.0
+    property real menuMouseX: 0.0
+    property real menuMouseY: 0.0
+    property bool holdingSkipKey: false
+    property real f17WindowRemaining: 0.0
+    property int pendingBakeGrabFrame: -1
+    property int pendingBakeGrabWait: 0
+    readonly property bool isMainMenu: gameManager && gameManager.state === 0
+    readonly property bool isSlides: gameManager && gameManager.state === 2 && gameManager.introPhase === 0
+    readonly property bool isIncidentBaking: gameManager && gameManager.state === 2 && gameManager.introPhase === 1
+    readonly property bool isIncidentPlay: gameManager && gameManager.state === 2 && gameManager.introPhase === 2
+    readonly property bool isIncident3DActive: typeof incidentPlayer !== "undefined" && incidentPlayer !== null &&
+                                               (incidentPlayer.mode === 1 || incidentPlayer.mode === 2 || incidentPlayer.mode === 4)
+    readonly property bool isBriefing: gameManager && gameManager.state === 2 && gameManager.introPhase === 3
+    readonly property bool isCutsceneActive: typeof cutsceneSystem !== "undefined" && cutsceneSystem !== null && cutsceneSystem.active
+    readonly property bool isGameplayVisible: gameManager && (gameManager.state === 1 || gameManager.state === 3 || gameManager.state === 5)
+    property string actCardTitle: ""
+    property real actCardRemaining: 0.0
     property bool showInputDebug: false
     property bool showCameraDebug: false
     property bool showCollisionDebug: false
+    property bool showElevationDebug: false
+    property bool galleryMode: false
+    property bool galleryPrevDrivingMode: true
+    property var galleryInfo: ({})
+    property bool showFullMap: false
+    property real zonePulseClock: 0.0
+    property int radarTick: 0
+    property bool offscreenVisible: false
+    property real offscreenX: 0.0
+    property real offscreenY: 0.0
+    property real offscreenAngleDeg: 0.0
     property bool keyLookBehind: false
 
     // Car Viewer Mode (toggle with F12)
@@ -60,6 +89,10 @@ Window {
     property real warmupTimer: 0.8
     property int lowFpsStreak: 0
     property real statsLogTimer: 0.0
+    property int debugVfxCycle: 0
+    property int debugStationCycle: 0
+    property bool showStationSchedule: false
+    property bool showInvasionDebug: false
 
     component PbrTexture : Texture {
         tilingModeHorizontal: Texture.Repeat
@@ -93,8 +126,25 @@ Window {
         }
     }
 
+    onActiveFocusItemChanged: {
+        if (typeof inputRouter !== "undefined" && inputRouter) {
+            var nm = activeFocusItem ? (activeFocusItem.objectName || activeFocusItem.toString()) : "NONE"
+            inputRouter.setActiveFocusItem(nm)
+        }
+    }
+
+    function ensureGameFocus() {
+        inputItem.forceActiveFocus()
+        if (typeof inputRouter !== "undefined" && inputRouter) {
+            inputRouter.setDrivingMode(root.drivingMode)
+            inputRouter.setBlockingOverlay(menuScreens.blocksGameplay ? ("MenuScreens(" + menuScreens.subScreen + ")") : "None")
+            inputRouter.setActiveFocusItem(activeFocusItem ? (activeFocusItem.objectName || "inputItem") : "inputItem")
+        }
+    }
+
     Component.onCompleted: {
         inputItem.forceActiveFocus()
+        ensureGameFocus()
         if (root.drivingMode) {
             tileManager.updateCameraView(vehicleCtrl.camPosX, vehicleCtrl.camPosY, vehicleCtrl.camPosZ, vehicleCtrl.camYaw, vehicleCtrl.camPitch, root.width, root.height, 60.0)
             streetFurniture.updateCamera(vehicleCtrl.camPosX, vehicleCtrl.camPosY, vehicleCtrl.camPosZ)
@@ -116,8 +166,16 @@ Window {
         trafficSystem.tick(0.016, px, py, pz, false)
     }
 
+    function activateGalleryView() {
+        var info = landmarkAudit.currentGalleryInfo
+        root.galleryInfo = info
+        root.drivingMode = false
+        root.jumpTo(info.camX, info.camY, info.camZ, info.camYaw, info.camPitch, 25.0)
+    }
+
     Item {
         id: inputItem
+        objectName: "inputItem"
         anchors.fill: parent
         focus: true
 
@@ -129,6 +187,9 @@ Window {
 
             if (event.key === Qt.Key_F12) {
                 root.carViewerMode = !root.carViewerMode
+                if (typeof markerVisibility !== "undefined" && markerVisibility) {
+                    markerVisibility.carViewerActive = root.carViewerMode
+                }
                 if (root.carViewerMode) {
                     root.carViewerDisplayMode = 1
                     root.turntableAngle = 45.0
@@ -200,7 +261,7 @@ Window {
                 root.keyShift = false
                 root.keyLookBehind = false
                 vehicleCtrl.resetInputs()
-                inputItem.forceActiveFocus()
+                root.ensureGameFocus()
                 if (root.drivingMode) {
                     vehicleCtrl.resetChaseCamera()
                     tileManager.updateCameraView(vehicleCtrl.camPosX, vehicleCtrl.camPosY, vehicleCtrl.camPosZ, vehicleCtrl.camYaw, vehicleCtrl.camPitch, root.width, root.height, 60.0)
@@ -216,12 +277,16 @@ Window {
                 return
             }
             if (event.key === Qt.Key_F6) {
+                vehicleCtrl.printZoneDamageDebug()
                 vehicleCtrl.runDebugCollisionTest()
                 event.accepted = true
                 return
             }
             if (event.key === Qt.Key_F7) {
                 root.showInputDebug = !root.showInputDebug
+                if (typeof inputRouter !== "undefined" && inputRouter) {
+                    inputRouter.printDiagnostics("F7")
+                }
                 event.accepted = true
                 return
             }
@@ -249,12 +314,269 @@ Window {
                 event.accepted = true
                 return
             }
+            if (event.key === Qt.Key_F13 || (event.key === Qt.Key_F1 && (event.modifiers & Qt.ShiftModifier))) {
+                root.showElevationDebug = !root.showElevationDebug
+                if (root.showElevationDebug) {
+                    elevProfileCanvas.requestPaint()
+                }
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_PageUp) {
+                vehicleCtrl.teleportToNearestFlyoverEntry()
+                if (root.showElevationDebug) elevProfileCanvas.requestPaint()
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_F3) {
+                if (event.modifiers & Qt.ShiftModifier) {
+                    vehicleCtrl.clearTestGaps()
+                } else {
+                    vehicleCtrl.openTestGapHere()
+                }
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_F4) {
+                root.galleryMode = !root.galleryMode
+                if (typeof markerVisibility !== "undefined" && markerVisibility) {
+                    markerVisibility.galleryOverride = root.galleryMode
+                }
+                root.keyW = false
+                root.keyS = false
+                root.keyA = false
+                root.keyD = false
+                root.keyQ = false
+                root.keyE = false
+                root.keyShift = false
+                root.keyLookBehind = false
+                vehicleCtrl.resetInputs()
+                inputItem.forceActiveFocus()
+                if (root.galleryMode) {
+                    root.galleryPrevDrivingMode = root.drivingMode
+                    root.activateGalleryView()
+                } else {
+                    root.drivingMode = root.galleryPrevDrivingMode
+                    if (root.drivingMode) {
+                        tileManager.updateCameraView(vehicleCtrl.camPosX, vehicleCtrl.camPosY, vehicleCtrl.camPosZ, vehicleCtrl.camYaw, vehicleCtrl.camPitch, root.width, root.height, 60.0)
+                        streetFurniture.updateCamera(vehicleCtrl.camPosX, vehicleCtrl.camPosY, vehicleCtrl.camPosZ)
+                    } else {
+                        tileManager.updateCameraView(root.camPos.x, root.camPos.y, root.camPos.z, root.yaw, root.pitch, root.width, root.height, 150.0)
+                        streetFurniture.updateCamera(root.camPos.x, root.camPos.y, root.camPos.z)
+                    }
+                }
+                event.accepted = true
+                return
+            }
+            if (root.galleryMode) {
+                if (event.key === Qt.Key_N) {
+                    landmarkAudit.nextGalleryLocation()
+                    root.activateGalleryView()
+                    event.accepted = true
+                    return
+                }
+                if (event.key === Qt.Key_P) {
+                    landmarkAudit.prevGalleryLocation()
+                    root.activateGalleryView()
+                    event.accepted = true
+                    return
+                }
+            }
+            if (event.key === Qt.Key_F5) {
+                if (typeof act0System !== "undefined" && act0System && act0System.active) {
+                    act0System.skipCurrentBeat()
+                } else if (event.modifiers & Qt.ShiftModifier) {
+                    missionSystem.restartCampaign()
+                } else {
+                    missionSystem.skipCurrentStep()
+                }
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_F23) {
+                if (typeof act0System !== "undefined" && act0System) {
+                    act0System.startAct0()
+                }
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_F18 || (event.key === Qt.Key_F12 && (event.modifiers & Qt.ShiftModifier))) {
+                missionSystem.printMissionStateAndRuleCheck()
+                if (typeof markerVisibility !== "undefined" && markerVisibility) markerVisibility.checkMarkerRule()
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_F19) {
+                if (event.modifiers & Qt.ShiftModifier) {
+                    if (typeof vfxSystem !== "undefined" && vfxSystem) vfxSystem.toggleVeilFlicker()
+                    event.accepted = true
+                    return
+                }
+                if (typeof vfxSystem !== "undefined" && vfxSystem && typeof alienFleet !== "undefined" && alienFleet) {
+                    var yawRad = (root.drivingMode ? -vehicleCtrl.camYaw : root.yaw) * Math.PI / 180.0
+                    var cx = root.drivingMode ? vehicleCtrl.posX : root.camPos.x
+                    var cz = root.drivingMode ? vehicleCtrl.posZ : root.camPos.z
+                    var tgt = Qt.vector3d(cx - Math.sin(yawRad) * 28.0, 0.0, cz - Math.cos(yawRad) * 28.0)
+                    var step = root.debugVfxCycle % 16
+                    root.debugVfxCycle += 1
+                    if (step === 0) vfxSystem.spawnExplosion(tgt, 1.4, "#ff9f43")
+                    else if (step === 1) vfxSystem.spawnBeamStrike(tgt, 14.0, 2.0, "#00e6ff")
+                    else if (step === 2) vfxSystem.spawnLightning(Qt.vector3d(tgt.x, 38.0, tgt.z), tgt, 3, "#7ceeff")
+                    else if (step === 3) vfxSystem.spawnEnergyBolt(Qt.vector3d(cx, 3.0, cz), tgt, 95.0, "#00f5ff")
+                    else if (step === 4) vfxSystem.spawnFire(tgt, 1.4, 5.0)
+                    else if (step === 5) vfxSystem.spawnSmoke(tgt, 1.6, 5.0)
+                    else if (step === 6) vfxSystem.spawnDust(tgt, 1.6, 18)
+                    else if (step === 7) vfxSystem.spawnSparks(tgt, Qt.vector3d(0, 1, 0), 28, "#ffd26e")
+                    else if (step === 8) vfxSystem.spawnShockwave(tgt, 26.0, "#78e1ff")
+                    else if (step === 9) vfxSystem.spawnHeatHaze(tgt, 1.5, 4.5)
+                    else if (step === 10) vfxSystem.spawnBuildingDamage(Qt.vector3d(tgt.x, 4.0, tgt.z), 0.0, 1.3)
+                    else if (step === 11) vfxSystem.openPortal(Qt.vector3d(tgt.x, 12.0, tgt.z), 14.0, 7.0)
+                    else if (step === 12) alienFleet.spawnCarrierAt(tgt)
+                    else if (step === 13) alienFleet.spawnDropshipAt(tgt)
+                    else if (step === 14) alienFleet.spawnFighterFlyby(tgt)
+                    else {
+                        alienFleet.ensureMothershipVisible()
+                        vfxSystem.triggerBridgeCollapse(tgt, 0.0)
+                        vfxSystem.triggerRoadCrack(tgt, 25.0, 24.0)
+                    }
+                    console.log("[F19 VFX] Step=" + step +
+                                " | VfxParticles=" + vfxSystem.totalActiveParticles +
+                                " | Portals=" + vfxSystem.activePortalCount +
+                                " | Ships=" + alienFleet.activeShipCount +
+                                " | FPS=" + root.currentFps.toFixed(1))
+                }
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_Tab && root.isGameplayVisible) {
+                root.showFullMap = !root.showFullMap
+                if (root.showFullMap && typeof minimapView !== "undefined") minimapView.refreshCanvases()
+                if (!root.showFullMap) root.ensureGameFocus()
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_M) {
+                minimap.toggleOrientation()
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_BracketLeft) {
+                minimap.zoomOut()
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_BracketRight) {
+                minimap.zoomIn()
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_F22) {
+                root.showInvasionDebug = !root.showInvasionDebug
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_F14) {
+                if (typeof railwaySystem !== "undefined" && railwaySystem) {
+                    if (event.modifiers & Qt.ShiftModifier) {
+                        var act = root.debugStationCycle % 5
+                        root.debugStationCycle += 1
+                        if (act === 0) railwaySystem.spawnTrainNow(0, false)
+                        else if (act === 1) railwaySystem.spawnTrainNow(1, false)
+                        else if (act === 2) railwaySystem.toggleCrowdDensity()
+                        else if (act === 3) root.showStationSchedule = !root.showStationSchedule
+                        else railwaySystem.derail(-1)
+                    } else {
+                        if (gameManager && gameManager.state === 0) gameManager.startExploreMap("jadavpur_station")
+                        root.drivingMode = false
+                        var sp = railwaySystem.stationPlatformSpot()
+                        root.camPos = sp
+                        root.yaw = railwaySystem.stationYawDeg() - 164.0
+                        root.pitch = -15.0
+                        root.showStationSchedule = true
+                        railwaySystem.spawnTrainNow(0, false)
+                        railwaySystem.spawnTrainNow(1, false)
+                        railwaySystem.printPartAReport()
+                    }
+                    console.log("[F14 Station] Trains=" + railwaySystem.activeTrainCount +
+                                " | Agents=" + railwaySystem.activeAgentCount +
+                                " | FPS=" + root.currentFps.toFixed(1))
+                }
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_F17) {
+                var forceBake = (event.modifiers & Qt.ShiftModifier) !== 0
+                root.f17WindowRemaining = forceBake ? 0.0 : 1.5
+                gameManager.replayIntroCinematic(forceBake)
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_B && root.f17WindowRemaining > 0.0) {
+                root.f17WindowRemaining = 0.0
+                gameManager.replayIntroCinematic(true)
+                event.accepted = true
+                return
+            }
+            var target = (typeof inputRouter !== "undefined" && inputRouter) ? inputRouter.activeTarget : (root.drivingMode ? "car" : "free-fly")
 
-            if (root.drivingMode) {
-                if (event.key === Qt.Key_W || event.key === Qt.Key_Up) { vehicleCtrl.setThrottleInput(true); event.accepted = true }
-                else if (event.key === Qt.Key_S || event.key === Qt.Key_Down) { vehicleCtrl.setBrakeInput(true); event.accepted = true }
-                else if (event.key === Qt.Key_A || event.key === Qt.Key_Left) { vehicleCtrl.setSteerLeftInput(true); event.accepted = true }
-                else if (event.key === Qt.Key_D || event.key === Qt.Key_Right) { vehicleCtrl.setSteerRightInput(true); event.accepted = true }
+            if (target === "skip-only") {
+                if (root.isCutsceneActive) {
+                    if (event.key === Qt.Key_Escape) {
+                        cutsceneSystem.skip()
+                    } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && typeof dialogueSystem !== "undefined" && dialogueSystem && dialogueSystem.active) {
+                        dialogueSystem.skipCurrentLine()
+                    }
+                    event.accepted = true
+                    return
+                }
+                if (event.key === Qt.Key_Escape || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                    root.holdingSkipKey = true
+                }
+                event.accepted = true
+                return
+            }
+
+            if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && root.isGameplayVisible) {
+                if (typeof dialogueSystem !== "undefined" && dialogueSystem && dialogueSystem.active) {
+                    dialogueSystem.skipCurrentLine()
+                }
+                if (missionSystem && missionSystem.sequencePhase !== 6 && missionSystem.sequencePhase !== 0 && missionSystem.sequencePhase !== 8) {
+                    missionSystem.skipSequencePhase()
+                }
+                event.accepted = true
+                return
+            }
+
+            if (target === "menu" || target === "pause") {
+                if (menuScreens.handleMenuKey(event.key)) {
+                    Qt.callLater(root.ensureGameFocus)
+                }
+                event.accepted = true
+                return
+            }
+
+            if (event.key === Qt.Key_Escape && root.isGameplayVisible) {
+                if (root.showFullMap) {
+                    root.showFullMap = false
+                    root.ensureGameFocus()
+                } else {
+                    gameManager.pauseGame()
+                }
+                event.accepted = true
+                return
+            }
+
+            if (event.key === Qt.Key_X && root.isGameplayVisible) {
+                minimap.cancelRoute()
+                event.accepted = true
+                return
+            }
+
+            if (target === "car") {
+                if (event.key === Qt.Key_W || event.key === Qt.Key_Up) { vehicleCtrl.setThrottleInput(true); inputRouter.recordVehicleKeyEvent("W"); event.accepted = true }
+                else if (event.key === Qt.Key_S || event.key === Qt.Key_Down) { vehicleCtrl.setBrakeInput(true); inputRouter.recordVehicleKeyEvent("S"); event.accepted = true }
+                else if (event.key === Qt.Key_A || event.key === Qt.Key_Left) { vehicleCtrl.setSteerLeftInput(true); inputRouter.recordVehicleKeyEvent("A"); event.accepted = true }
+                else if (event.key === Qt.Key_D || event.key === Qt.Key_Right) { vehicleCtrl.setSteerRightInput(true); inputRouter.recordVehicleKeyEvent("D"); event.accepted = true }
                 else if (event.key === Qt.Key_Space) { vehicleCtrl.setHandbrakeInput(true); event.accepted = true }
                 else if (event.key === Qt.Key_V) { vehicleCtrl.cycleDriveMode(); event.accepted = true }
                 else if (event.key === Qt.Key_T) { vehicleCtrl.toggleManualTransmission(); event.accepted = true }
@@ -262,7 +584,13 @@ Window {
                 else if (event.key === Qt.Key_Control) { vehicleCtrl.shiftGear(-1); event.accepted = true }
                 else if (event.key === Qt.Key_C) { vehicleCtrl.cycleCameraMode(); event.accepted = true }
                 else if (event.key === Qt.Key_H) { vehicleCtrl.setHornInput(true); event.accepted = true }
-                else if (event.key === Qt.Key_R) { vehicleCtrl.resetToRoad(); event.accepted = true }
+                else if (event.key === Qt.Key_R) {
+                    if (!missionSystem || !missionSystem.campaignActive) {
+                        vehicleCtrl.repairVehicle()
+                    }
+                    vehicleCtrl.resetToRoad()
+                    event.accepted = true
+                }
                 else if (event.key === Qt.Key_B) { root.keyLookBehind = true; vehicleCtrl.setLookBehindInput(true); event.accepted = true }
             } else {
                 if (event.key === Qt.Key_W) { keyW = true; event.accepted = true }
@@ -308,12 +636,16 @@ Window {
         }
 
         Keys.onReleased: function(event) {
+            if (event.key === Qt.Key_Escape || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                root.holdingSkipKey = false
+            }
             if (event.isAutoRepeat || root.carViewerMode) {
                 event.accepted = true
                 return
             }
 
-            if (root.drivingMode) {
+            var relTarget = (typeof inputRouter !== "undefined" && inputRouter) ? inputRouter.activeTarget : (root.drivingMode ? "car" : "free-fly")
+            if (relTarget === "car") {
                 if (event.key === Qt.Key_W || event.key === Qt.Key_Up) { vehicleCtrl.setThrottleInput(false); event.accepted = true }
                 else if (event.key === Qt.Key_S || event.key === Qt.Key_Down) { vehicleCtrl.setBrakeInput(false); event.accepted = true }
                 else if (event.key === Qt.Key_A || event.key === Qt.Key_Left) { vehicleCtrl.setSteerLeftInput(false); event.accepted = true }
@@ -725,7 +1057,7 @@ Window {
                 }
             }
 
-            // 4. Center Stack Radio Display (320x180)
+            // 4. Center Stack Infotainment GPS & Radio Display (320x180, rendered as live Texture in Cockpit)
             Item {
                 id: radioFaceItem
                 width: 320
@@ -734,87 +1066,175 @@ Window {
                 layer.smooth: true
 
                 Rectangle {
+                    id: radioFaceRect
+                    visible: !root.carViewerMode ? (!root.drivingMode ? false : (vehicleCtrl && vehicleCtrl.cameraMode === 1)) : (root.carViewerDisplayMode >= 5)
                     anchors.fill: parent
-                    color: "#080b14"
+                    color: "#070d18"
                     border.color: "#1e293b"
                     border.width: 2
 
-                    Column {
-                        anchors.fill: parent
-                        anchors.margins: 12
-                        spacing: 6
-
+                    // Top infotainment status bar
+                    Rectangle {
+                        id: radioHeader
+                        anchors.top: parent.top
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        height: 26
+                        color: "#0f172a"
                         Row {
-                            width: parent.width
+                            anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            spacing: 8
                             Text {
-                                text: "10:42 AM"
-                                color: "#38bdf8"
-                                font.pixelSize: 16
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "GPS NAV"
+                                color: "#00F0D4"
+                                font.pixelSize: 11
                                 font.bold: true
                                 font.family: "Consolas"
                             }
-                            Item { width: 140; height: 1 }
                             Text {
-                                text: "AUDIO / RADIO"
-                                color: "#64748b"
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: (minimap ? minimap.compassCardinal : "N") + " • FM 98.3"
+                                color: "#94a3b8"
                                 font.pixelSize: 10
-                                font.bold: true
                                 font.family: "Consolas"
                             }
                         }
+                    }
 
-                        Rectangle { width: parent.width; height: 1; color: "#1e293b" }
+                    // Left half: Miniature live GPS Map centered on car (Heading-Up)
+                    Item {
+                        id: dashMiniMap
+                        anchors.top: radioHeader.bottom
+                        anchors.left: parent.left
+                        anchors.bottom: parent.bottom
+                        anchors.margins: 5
+                        width: 158
+                        clip: true
+
+                        Rectangle { anchors.fill: parent; color: "#0D1524"; radius: 6; border.color: "#334155" }
+
+                        readonly property real halfW: width * 0.5
+                        readonly property real halfH: height * 0.5
+                        readonly property real pxPerM: halfH / 260.0
+                        readonly property real pxE: vehicleCtrl ? vehicleCtrl.posX : -120.5
+                        readonly property real pxN: vehicleCtrl ? (-vehicleCtrl.posZ) : 166.0
+                        readonly property real pYaw: vehicleCtrl ? vehicleCtrl.yawDeg : 0.0
+
+                        Item {
+                            anchors.fill: parent
+                            rotation: (minimap && minimap.headingUp) ? (-dashMiniMap.pYaw) : 0.0
+                            Image {
+                                source: minimap ? minimap.currentBaseMapUrl : ""
+                                smooth: true
+                                cache: true
+                                width: 9600.0 * dashMiniMap.pxPerM
+                                height: 9600.0 * dashMiniMap.pxPerM
+                                x: dashMiniMap.halfW - ((dashMiniMap.pxE + 4800.0) * dashMiniMap.pxPerM)
+                                y: dashMiniMap.halfH - ((4800.0 - dashMiniMap.pxN) * dashMiniMap.pxPerM)
+                            }
+                            Canvas {
+                                id: dashRouteCanvas
+                                anchors.fill: parent
+                                onPaint: {
+                                    var ctx = getContext("2d")
+                                    ctx.clearRect(0, 0, width, height)
+                                    if (!minimap) return
+                                    var pts = minimap.routePoints
+                                    if (pts.length < 2) return
+                                    var hw = width * 0.5, hh = height * 0.5
+                                    var ppm = dashMiniMap.pxPerM
+                                    var pe = dashMiniMap.pxE, pn = dashMiniMap.pxN
+                                    ctx.strokeStyle = minimap.isRerouting ? "#FBBF24" : "#00F0D4"
+                                    ctx.lineWidth = 3.0
+                                    ctx.lineCap = "round"
+                                    ctx.beginPath()
+                                    ctx.moveTo(hw + (pts[0].east_m - pe) * ppm, hh - (pts[0].north_m - pn) * ppm)
+                                    for (var i = 1; i < pts.length; ++i) {
+                                        ctx.lineTo(hw + (pts[i].east_m - pe) * ppm, hh - (pts[i].north_m - pn) * ppm)
+                                    }
+                                    ctx.stroke()
+                                }
+                            }
+                            Connections {
+                                target: minimap
+                                function onNavChanged() { if (radioFaceRect.visible) dashRouteCanvas.requestPaint() }
+                                function onRouteChanged() { if (radioFaceRect.visible) dashRouteCanvas.requestPaint() }
+                            }
+                        }
+
+                        // Glowing car direction arrow centered on Cockpit display (rotates in North-Up)
+                        Canvas {
+                            width: 18
+                            height: 18
+                            anchors.centerIn: parent
+                            rotation: (minimap && minimap.headingUp) ? 0.0 : dashMiniMap.pYaw
+                            onPaint: {
+                                var ctx = getContext("2d")
+                                ctx.clearRect(0, 0, width, height)
+                                ctx.fillStyle = "#FFC824"
+                                ctx.strokeStyle = "#0F172A"
+                                ctx.lineWidth = 1.5
+                                ctx.beginPath()
+                                ctx.moveTo(9, 2)
+                                ctx.lineTo(14.5, 14.5)
+                                ctx.lineTo(9, 11.5)
+                                ctx.lineTo(3.5, 14.5)
+                                ctx.closePath()
+                                ctx.fill()
+                                ctx.stroke()
+                            }
+                        }
+                    }
+
+                    // Right half: Live Turn-by-Turn & ETA readout inside dashboard
+                    Column {
+                        anchors.top: radioHeader.bottom
+                        anchors.left: dashMiniMap.right
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.margins: 8
+                        spacing: 6
 
                         Text {
-                            text: "FM 98.3 - RADIO MIRCHI"
-                            color: "#f8fafc"
-                            font.pixelSize: 14
+                            text: (minimap && minimap.hasActiveRoute)
+                                  ? ((minimap.isRerouting ? "↻ Rerouting..." : (minimap.turnArrow + " " + Math.round(minimap.nextTurnDistM) + " m")))
+                                  : "NO ROUTE"
+                            color: (minimap && minimap.isRerouting) ? "#FBBF24" : "#00F0D4"
+                            font.pixelSize: 16
                             font.bold: true
                             font.family: "Consolas"
                         }
                         Text {
-                            text: "Now Playing: Kolkata Escape Radio"
-                            color: "#94a3b8"
-                            font.pixelSize: 10
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                            text: (minimap && minimap.hasActiveRoute)
+                                  ? minimap.turnInstruction + " (" + minimap.nextStreetName + ")"
+                                  : "Press Tab to pick destination"
+                            color: "#F8FAFC"
+                            font.pixelSize: 11
                             font.family: "Consolas"
                         }
-
-                        Row {
-                            spacing: 6
-                            Repeater {
-                                model: 12
-                                delegate: Rectangle {
-                                    width: 18
-                                    height: 26
-                                    radius: 2
-                                    color: "#0f172a"
-                                    border.color: "#334155"
-                                    clip: true
-
-                                    Rectangle {
-                                        anchors.bottom: parent.bottom
-                                        width: parent.width
-                                        height: Math.min(parent.height, Math.max(4, ((Math.sin(index * 1.2 + (vehicleCtrl ? vehicleCtrl.rpm : 1000) * 0.005) + 1.0) * 0.5) * parent.height))
-                                        radius: 1
-                                        color: index > 8 ? "#ef4444" : (index > 5 ? "#f59e0b" : "#38bdf8")
-                                    }
-                                }
-                            }
+                        Text {
+                            text: (minimap && minimap.hasActiveRoute)
+                                  ? ("REM: " + (minimap.remainingDistM >= 1000.0 ? (minimap.remainingDistM / 1000.0).toFixed(2) + " km" : Math.round(minimap.remainingDistM) + " m"))
+                                  : "STANDBY"
+                            color: "#FFC824"
+                            font.pixelSize: 11
+                            font.bold: true
+                            font.family: "Consolas"
                         }
-
-                        Rectangle {
+                        Text {
                             width: parent.width
-                            height: 22
-                            radius: 3
-                            color: "#0f172a"
-                            border.color: "#1e293b"
-                            Row {
-                                anchors.centerIn: parent
-                                spacing: 14
-                                Text { text: "CLIMATE: 22.0°C AUTO"; color: "#38bdf8"; font.pixelSize: 10; font.bold: true; font.family: "Consolas" }
-                                Text { text: "FAN: [||||  ]"; color: "#94a3b8"; font.pixelSize: 10; font.family: "Consolas" }
-                                Text { text: "AC: ON"; color: "#10b981"; font.pixelSize: 10; font.bold: true; font.family: "Consolas" }
-                            }
+                            elide: Text.ElideRight
+                            text: minimap ? minimap.destinationName : ""
+                            color: "#94A3B8"
+                            font.pixelSize: 10
+                            font.family: "Consolas"
                         }
                     }
                 }
@@ -823,6 +1243,7 @@ Window {
 
         View3D {
             id: view3d
+            objectName: "view3dItem"
             anchors.fill: parent
             camera: (root.drivingMode && vehicleCtrl && vehicleCtrl.cameraMode === 1) ? cockpitCamera : camera
             onCameraChanged: console.log("[Scene] view3d.camera changed to:", (camera === cockpitCamera ? "cockpitCamera" : "world camera"))
@@ -851,16 +1272,16 @@ Window {
                 }
                 lightProbe: Texture {
                     textureData: ProceduralSkyTextureData {
-                        skyTopColor: "#547fae"
-                        skyHorizonColor: "#e6d4bc"
+                        skyTopColor: root.isIncident3DActive ? incidentPlayer.skyTopColor : ((typeof eventScheduler !== "undefined" && eventScheduler && eventScheduler.skyOverrideActive) ? eventScheduler.skyTopOverride : (root.isMainMenu ? "#46709F" : "#547fae"))
+                        skyHorizonColor: root.isIncident3DActive ? incidentPlayer.skyHorizonColor : ((typeof eventScheduler !== "undefined" && eventScheduler && eventScheduler.skyOverrideActive) ? eventScheduler.skyHorOverride : (root.isMainMenu ? "#F2C98A" : "#e6d4bc"))
                         skyCurve: 0.44
                         skyEnergy: 1.0
                         groundBottomColor: "#e0ceb6"
-                        groundHorizonColor: "#e6d4bc"
+                        groundHorizonColor: root.isIncident3DActive ? incidentPlayer.skyHorizonColor : "#e6d4bc"
                         groundCurve: 0.55
                         groundEnergy: 1.0
-                        sunColor: "#ffe2aa"
-                        sunLatitude: 22.0
+                        sunColor: root.isIncident3DActive ? incidentPlayer.sunColor : (root.isMainMenu ? "#FFD280" : "#ffe2aa")
+                        sunLatitude: root.isIncident3DActive ? incidentPlayer.sunElevation : (root.isMainMenu ? 15.0 : 22.0)
                         sunLongitude: 130.0
                         sunAngleMin: 0.8
                         sunAngleMax: 3.5
@@ -871,63 +1292,105 @@ Window {
                 probeExposure: 1.0
                 tonemapMode: SceneEnvironment.TonemapModeAces
                 exposure: 1.0
-                aoEnabled: true
+                aoEnabled: false // Disabled SSAO to eliminate screen-border rectangle artifact in menus & boost 60+ FPS
                 aoStrength: 45
                 aoDistance: 6.0
                 aoSoftness: 25
                 aoSampleRate: 1
                 fxaaEnabled: false
+                glowEnabled: false
+                colorAdjustmentsEnabled: false
                 fog: Fog {
                     enabled: !root.carViewerMode
-                    color: "#e6d4bc"
+                    color: root.isIncident3DActive ? incidentPlayer.fogColor : (root.isMainMenu ? "#ECC68D" : "#e6d4bc")
                     depthEnabled: true
                     depthNear: 380
                     depthFar: 1620
                     depthCurve: 0.75
-                    density: 0.70
+                    density: root.isIncident3DActive ? incidentPlayer.fogDensity : (root.isMainMenu ? 0.62 : 0.70)
                 }
             }
 
-            // Tight 60 m shadow box in driving mode (150 m in free-fly)
+            // Tight 60 m shadow box in driving mode (150 m in free-fly), full shadows during baked intro capture
             DirectionalLight {
                 visible: !root.carViewerMode
-                eulerRotation: Qt.vector3d(-22, 130, 0)
-                color: "#ffdda6"
+                eulerRotation: Qt.vector3d(root.isIncident3DActive ? -incidentPlayer.sunElevation : (root.isMainMenu ? -15 : -22), 130, 0)
+                color: root.isIncident3DActive ? incidentPlayer.sunColor : (root.isMainMenu ? "#FFD280" : "#ffdda6")
                 ambientColor: "#6e747c"
-                brightness: 1.80
-                castsShadow: root.shadowsEnabled
+                brightness: root.isIncident3DActive ? incidentPlayer.sunBrightness : 1.80
+                castsShadow: (typeof incidentPlayer !== "undefined" && incidentPlayer && incidentPlayer.mode === 2) ? true : root.shadowsEnabled
                 softShadowQuality: Light.Hard
                 shadowMapQuality: Light.ShadowMapQualityMedium
-                shadowMapFar: root.drivingMode ? 60 : 150
+                shadowMapFar: (typeof incidentPlayer !== "undefined" && incidentPlayer && incidentPlayer.mode === 2)
+                              ? 180
+                              : (root.drivingMode
+                                 ? (gameManager ? gameManager.presetShadowFarDriving : 60)
+                                 : (gameManager ? gameManager.presetShadowFarFreeFly : 150))
                 csmNumSplits: 1
                 shadowFactor: 54
             }
 
             Node {
                 id: cameraRig
+                readonly property vector3d menuOrbitPos: Qt.vector3d(
+                    -120.0 + 52.0 * Math.cos(root.menuClock * 0.08) + root.menuMouseX * 4.5,
+                    24.0 + 3.0 * Math.sin(root.menuClock * 0.18) - root.menuMouseY * 2.5,
+                    -168.0 + 52.0 * Math.sin(root.menuClock * 0.08)
+                )
+                readonly property real menuOrbitYaw: Math.atan2(-120.0 - menuOrbitPos.x, -(-168.0 - menuOrbitPos.z)) * 180.0 / Math.PI
                 position: root.carViewerMode
                           ? (root.carViewerDisplayMode === 5
                              ? Qt.vector3d(0.38, 1.15, 0.10)
                              : (root.carViewerDisplayMode === 6
                                 ? Qt.vector3d(2.4 * Math.sin(root.turntableAngle * Math.PI / 180.0), 1.25, 2.4 * Math.cos(root.turntableAngle * Math.PI / 180.0))
                                 : Qt.vector3d(5.2 * Math.sin(root.turntableAngle * Math.PI / 180.0), 1.5, 5.2 * Math.cos(root.turntableAngle * Math.PI / 180.0))))
-                          : (root.drivingMode ? Qt.vector3d(vehicleCtrl.camPosX, vehicleCtrl.camPosY, vehicleCtrl.camPosZ) : root.camPos)
+                          : (root.isCutsceneActive
+                             ? Qt.vector3d(cutsceneSystem.camX, cutsceneSystem.camY, cutsceneSystem.camZ)
+                             : (missionSystem.revealCameraActive && root.isGameplayVisible
+                                ? Qt.vector3d(missionSystem.revealCamX, missionSystem.revealCamY, missionSystem.revealCamZ)
+                                : (root.isIncident3DActive
+                                   ? Qt.vector3d(incidentPlayer.camX, incidentPlayer.camY, incidentPlayer.camZ)
+                                   : (root.isMainMenu
+                                      ? menuOrbitPos
+                                      : (root.drivingMode ? Qt.vector3d(vehicleCtrl.camPosX, vehicleCtrl.camPosY, vehicleCtrl.camPosZ) : root.camPos)))))
                 eulerRotation.y: root.carViewerMode
                           ? (root.carViewerDisplayMode === 5
                              ? 0.0
                              : (root.turntableAngle + 180.0))
-                          : (root.drivingMode ? -vehicleCtrl.camYaw : root.yaw)
+                          : (root.isCutsceneActive
+                             ? cutsceneSystem.camYaw
+                             : (missionSystem.revealCameraActive && root.isGameplayVisible
+                                ? missionSystem.revealCamYaw
+                                : (root.isIncident3DActive
+                                   ? incidentPlayer.camYaw
+                                   : (root.isMainMenu
+                                      ? (-menuOrbitYaw + root.menuMouseX * 2.0)
+                                      : (root.drivingMode ? -vehicleCtrl.camYaw : root.yaw)))))
 
                 PerspectiveCamera {
                     id: camera
                     eulerRotation.x: root.carViewerMode
                               ? (root.carViewerDisplayMode === 5 ? 0.0 : (root.carViewerDisplayMode === 6 ? -14.0 : -12.0))
-                              : (root.drivingMode ? vehicleCtrl.camPitch : root.pitch)
+                              : (root.isCutsceneActive
+                                 ? cutsceneSystem.camPitch
+                                 : (missionSystem.revealCameraActive && root.isGameplayVisible
+                                    ? missionSystem.revealCamPitch
+                                    : (root.isIncident3DActive
+                                       ? incidentPlayer.camPitch
+                                       : (root.isMainMenu
+                                          ? (-16.0 - root.menuMouseY * 1.5)
+                                          : (root.drivingMode ? vehicleCtrl.camPitch : root.pitch)))))
                     clipNear: (root.carViewerMode && (root.carViewerDisplayMode === 5 || root.carViewerDisplayMode === 6)) ? 0.05 : ((root.drivingMode && vehicleCtrl && vehicleCtrl.cameraMode === 1) ? 0.05 : 0.15)
                     clipFar: 3000
                     fieldOfView: root.carViewerMode
                               ? (root.carViewerDisplayMode === 5 ? 75 : (root.carViewerDisplayMode === 6 ? 50 : 44))
-                              : (root.drivingMode ? vehicleCtrl.camFov : 65)
+                              : (root.isCutsceneActive
+                                 ? cutsceneSystem.camFov
+                                 : (missionSystem.revealCameraActive && root.isGameplayVisible
+                                    ? missionSystem.revealCamFov
+                                    : (root.isIncident3DActive
+                                       ? incidentPlayer.camFov
+                                       : (root.isMainMenu ? 62 : (root.drivingMode ? vehicleCtrl.camFov : (gameManager ? gameManager.fovSetting : 65))))))
                     frustumCullingEnabled: true
                 }
             }
@@ -1054,6 +1517,36 @@ Window {
                     generateMipmaps: true
                     mipFilter: Texture.Linear
                 }
+            }
+            PrincipledMaterial {
+                id: auditSignageMat
+                vertexColorsEnabled: true
+                roughness: 0.38
+                metalness: 0.05
+                emissiveFactor: Qt.vector3d(0.22, 0.22, 0.22)
+                baseColorMap: Texture {
+                    source: landmarkAudit.signageBaseUrl + "landmarks_audit_signage.png"
+                    generateMipmaps: true
+                    mipFilter: Texture.Linear
+                }
+            }
+            PrincipledMaterial {
+                id: pickupBeaconMat
+                vertexColorsEnabled: true
+                lighting: PrincipledMaterial.NoLighting
+                alphaMode: PrincipledMaterial.Blend
+                cullMode: Material.NoCulling
+                roughness: 1.0
+            }
+            PrincipledMaterial {
+                id: pickupZoneMat
+                vertexColorsEnabled: true
+                lighting: PrincipledMaterial.NoLighting
+                alphaMode: PrincipledMaterial.Blend
+                depthDrawMode: Material.NeverDepthDraw
+                cullMode: Material.NoCulling
+                roughness: 1.0
+                opacity: 0.86 + 0.14 * Math.sin(root.zonePulseClock * 2.4)
             }
             PrincipledMaterial {
                 id: hoardingMat
@@ -1208,6 +1701,27 @@ Window {
                         receivesShadows: true
                     }
                     Model {
+                        visible: model.hasFlyoverRoads
+                        geometry: model.flyoverRoadGeo
+                        materials: [asphaltMaterial]
+                        castsShadows: model.tileCastShadow && root.shadowsEnabled
+                        receivesShadows: true
+                    }
+                    Model {
+                        visible: model.hasFlyoverMarkings
+                        geometry: model.flyoverMarkingGeo
+                        materials: [markingMaterial]
+                        castsShadows: false
+                        receivesShadows: true
+                    }
+                    Model {
+                        visible: model.hasFlyoverStructs
+                        geometry: model.flyoverStructGeo
+                        materials: [detailMaterial]
+                        castsShadows: model.tileCastShadow && root.shadowsEnabled
+                        receivesShadows: true
+                    }
+                    Model {
                         visible: model.hasBuildings
                         geometry: model.buildingGeo
                         materials: [
@@ -1237,6 +1751,53 @@ Window {
                 materials: [detailMaterial, landmarkSignMat, asphaltMaterial]
                 castsShadows: root.shadowsEnabled
                 receivesShadows: true
+            }
+
+            // Landmark Audit & Repair (KPC, Mall, Schools, Hospitals, JU Shelter, East Exit, Signage & Pickup Beacons)
+            Model {
+                geometry: landmarkAudit.buildingsGeometry
+                materials: [detailMaterial, landmarkSignMat, roofTerracottaMat, roofConcreteMat]
+                castsShadows: root.shadowsEnabled
+                receivesShadows: true
+            }
+            Model {
+                visible: root.isGameplayVisible || root.galleryMode
+                geometry: landmarkAudit.signageGeometry
+                materials: [auditSignageMat]
+                castsShadows: false
+                receivesShadows: true
+            }
+            // Landmark Audit Pickups (Visible ONLY in F4 Gallery override)
+            Model {
+                visible: typeof markerVisibility !== "undefined" && markerVisibility && markerVisibility.galleryOverride
+                geometry: landmarkAudit.beaconsGeometry
+                materials: [pickupBeaconMat]
+                castsShadows: false
+                receivesShadows: false
+            }
+
+            // Active Objective Disc + 80m Beam, <=60m Secondary Zones, + 150m 3D GPS Chevrons & Destination Beacon
+            // Strictly gated via MarkerVisibility: Playing (Story) ONLY, hidden in MainMenu, ExploreMap, StoryIntro!
+            Model {
+                visible: typeof markerVisibility !== "undefined" && markerVisibility && markerVisibility.worldMarkersVisible
+                geometry: missionSystem.markersGeometry
+                materials: [pickupZoneMat]
+                castsShadows: false
+                receivesShadows: false
+            }
+            Model {
+                visible: typeof markerVisibility !== "undefined" && markerVisibility && markerVisibility.routeChevronsVisible && minimap.hasActiveRoute && minimap.routeVisible
+                geometry: minimap.chevronsGeometry
+                materials: [pickupZoneMat]
+                castsShadows: false
+                receivesShadows: false
+            }
+            Model {
+                visible: typeof markerVisibility !== "undefined" && markerVisibility && markerVisibility.routeChevronsVisible && minimap.hasActiveRoute
+                geometry: minimap.beaconGeometry
+                materials: [pickupZoneMat]
+                castsShadows: false
+                receivesShadows: false
             }
 
             // Jadavpur University Campus (Grounds, Walls, Internal Roads, Hero Buildings)
@@ -1442,52 +2003,792 @@ Window {
             }
         }
 
+            // Pooled Main Menu Ambient FX (light shafts, birds, dust)
+            Model {
+                visible: typeof cinematicPlayer !== "undefined" && cinematicPlayer !== null && root.isMainMenu
+                geometry: cinematicPlayer ? cinematicPlayer.fxCubeGeo : null
+                instancing: cinematicPlayer ? cinematicPlayer.fxInstancing : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [
+                    PrincipledMaterial {
+                        baseColor: "#ffffff"
+                        lighting: PrincipledMaterial.NoLighting
+                        alphaMode: PrincipledMaterial.Blend
+                        cullMode: Material.NoCulling
+                    }
+                ]
+            }
+            Model {
+                visible: typeof cinematicPlayer !== "undefined" && cinematicPlayer !== null && root.isMainMenu
+                geometry: cinematicPlayer ? cinematicPlayer.fxCubeGeo : null
+                instancing: cinematicPlayer ? cinematicPlayer.shaftInstancing : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [
+                    PrincipledMaterial {
+                        baseColor: "#FFE2AA"
+                        emissiveFactor: Qt.vector3d(0.75, 0.52, 0.22)
+                        lighting: PrincipledMaterial.NoLighting
+                        alphaMode: PrincipledMaterial.Blend
+                        cullMode: Material.NoCulling
+                    }
+                ]
+            }
+
+            // Pooled Deterministic Incident Timeline FX (Tea, Birds, 600m Portal Vortex, 1.5km Mothership + Shadow, Armada, Shockwave, Cracks, Spires, Warlord Silhouette)
+            Model {
+                visible: root.isIncident3DActive
+                geometry: incidentPlayer ? incidentPlayer.fxShardGeo : null
+                instancing: incidentPlayer ? incidentPlayer.fxInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [
+                    PrincipledMaterial {
+                        vertexColorsEnabled: true
+                        roughness: 0.78
+                        alphaMode: PrincipledMaterial.Blend
+                        cullMode: Material.NoCulling
+                    }
+                ]
+            }
+            Model {
+                visible: root.isIncident3DActive
+                geometry: incidentPlayer ? incidentPlayer.fxQuadGeo : null
+                instancing: incidentPlayer ? incidentPlayer.portalInstancing : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [
+                    PrincipledMaterial {
+                        baseColorMap: Texture {
+                            source: incidentPlayer ? incidentPlayer.portalVortexUrl : ""
+                        }
+                        emissiveMap: Texture {
+                            source: incidentPlayer ? incidentPlayer.portalVortexUrl : ""
+                        }
+                        emissiveFactor: Qt.vector3d(1.35, 1.55, 1.85)
+                        lighting: PrincipledMaterial.NoLighting
+                        alphaMode: PrincipledMaterial.Blend
+                        depthDrawMode: Material.NeverDepthDraw
+                        cullMode: Material.NoCulling
+                    }
+                ]
+            }
+            Model {
+                visible: root.isIncident3DActive
+                geometry: incidentPlayer ? incidentPlayer.fxQuadGeo : null
+                instancing: incidentPlayer ? incidentPlayer.softParticleInstancing : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [
+                    PrincipledMaterial {
+                        baseColorMap: Texture {
+                            source: incidentPlayer ? incidentPlayer.softParticleUrl : ""
+                        }
+                        emissiveMap: Texture {
+                            source: incidentPlayer ? incidentPlayer.softParticleUrl : ""
+                        }
+                        emissiveFactor: Qt.vector3d(0.95, 0.85, 0.72)
+                        lighting: PrincipledMaterial.NoLighting
+                        alphaMode: PrincipledMaterial.Blend
+                        depthDrawMode: Material.NeverDepthDraw
+                        cullMode: Material.NoCulling
+                    }
+                ]
+            }
+            Model {
+                visible: root.isIncident3DActive
+                geometry: incidentPlayer ? incidentPlayer.fxQuadGeo : null
+                instancing: incidentPlayer ? incidentPlayer.shadowInstancing : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [
+                    PrincipledMaterial {
+                        baseColorMap: Texture {
+                            source: incidentPlayer ? incidentPlayer.shadowDecalUrl : ""
+                        }
+                        lighting: PrincipledMaterial.NoLighting
+                        alphaMode: PrincipledMaterial.Blend
+                        depthDrawMode: Material.NeverDepthDraw
+                        cullMode: Material.NoCulling
+                    }
+                ]
+            }
+            Model {
+                visible: root.isIncident3DActive
+                geometry: incidentPlayer ? incidentPlayer.mothershipGeo : null
+                instancing: incidentPlayer ? incidentPlayer.mothershipInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [
+                    PrincipledMaterial {
+                        vertexColorsEnabled: true
+                        roughness: 0.42
+                        metalness: 0.65
+                        emissiveFactor: Qt.vector3d(0.06, 0.24, 0.28)
+                    }
+                ]
+            }
+            Model {
+                visible: root.isIncident3DActive
+                geometry: incidentPlayer ? incidentPlayer.shipGeo : null
+                instancing: incidentPlayer ? incidentPlayer.armadaInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [
+                    PrincipledMaterial {
+                        vertexColorsEnabled: true
+                        roughness: 0.38
+                        metalness: 0.58
+                        emissiveFactor: Qt.vector3d(0.08, 0.22, 0.28)
+                    }
+                ]
+            }
+            Model {
+                visible: root.isIncident3DActive
+                geometry: incidentPlayer ? incidentPlayer.spireGeo : null
+                instancing: incidentPlayer ? incidentPlayer.spireInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [
+                    PrincipledMaterial {
+                        vertexColorsEnabled: true
+                        roughness: 0.55
+                        metalness: 0.45
+                        emissiveFactor: Qt.vector3d(0.06, 0.18, 0.22)
+                    }
+                ]
+            }
+            Model {
+                visible: root.isIncident3DActive
+                geometry: incidentPlayer ? incidentPlayer.warlordGeo : null
+                instancing: incidentPlayer ? incidentPlayer.warlordInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [
+                    PrincipledMaterial {
+                        vertexColorsEnabled: true
+                        roughness: 0.35
+                        metalness: 0.72
+                        emissiveFactor: Qt.vector3d(0.14, 0.10, 0.03)
+                    }
+                ]
+            }
+            Model {
+                visible: root.isIncident3DActive
+                geometry: incidentPlayer ? incidentPlayer.fxCubeGeo : null
+                instancing: incidentPlayer ? incidentPlayer.vehicleInstancing : null
+                castsShadows: (incidentPlayer && incidentPlayer.mode === 2) ? true : root.shadowsEnabled
+                receivesShadows: true
+                materials: [
+                    PrincipledMaterial {
+                        baseColor: "#ffffff"
+                        roughness: 0.45
+                        metalness: 0.25
+                    }
+                ]
+            }
+            Model {
+                visible: root.isIncident3DActive
+                geometry: incidentPlayer ? incidentPlayer.fxCubeGeo : null
+                instancing: incidentPlayer ? incidentPlayer.pedInstancing : null
+                castsShadows: (incidentPlayer && incidentPlayer.mode === 2) ? true : root.shadowsEnabled
+                receivesShadows: true
+                materials: [
+                    PrincipledMaterial {
+                        baseColor: "#ffffff"
+                        roughness: 0.85
+                    }
+                ]
+            }
+
+            // Pooled Instanced Crash Debris (irregular shards), Soft Sparks, Soft Smoke & Skid Marks (60+ FPS)
+            Model {
+                visible: typeof crashFx !== "undefined" && crashFx !== null
+                geometry: crashFx ? crashFx.shardGeo : null
+                instancing: crashFx ? crashFx.debrisInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [
+                    PrincipledMaterial {
+                        vertexColorsEnabled: true
+                        roughness: 0.72
+                        alphaMode: PrincipledMaterial.Blend
+                        cullMode: Material.BackFaceCulling
+                    }
+                ]
+            }
+            Model {
+                visible: typeof crashFx !== "undefined" && crashFx !== null
+                geometry: crashFx ? crashFx.quadGeo : null
+                instancing: crashFx ? crashFx.sparkInstancing : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [
+                    CustomMaterial {
+                        shadingMode: CustomMaterial.Shaded
+                        sourceBlend: CustomMaterial.SrcAlpha
+                        destinationBlend: CustomMaterial.One
+                        depthDrawMode: Material.NeverDepthDraw
+                        cullMode: Material.NoCulling
+                        property TextureInput uTex: TextureInput { texture: Texture { source: vfxSystem ? vfxSystem.sparkStreakUrl : "" } }
+                        property real uTime: vfxSystem ? vfxSystem.vfxTime : 0.0
+                        property real uFlipbook: 0.0
+                        property real uFlipbookFps: 18.0
+                        property real uAdditive: 1.0
+                        property real uDepthFadeScale: 180.0
+                        property real uEmissiveBoost: 2.8
+                        fragmentShader: "vfx_soft_particle.frag"
+                    }
+                ]
+            }
+            Model {
+                visible: typeof crashFx !== "undefined" && crashFx !== null
+                geometry: crashFx ? crashFx.quadGeo : null
+                instancing: crashFx ? crashFx.smokeInstancing : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [
+                    CustomMaterial {
+                        shadingMode: CustomMaterial.Shaded
+                        sourceBlend: CustomMaterial.SrcAlpha
+                        destinationBlend: CustomMaterial.OneMinusSrcAlpha
+                        depthDrawMode: Material.NeverDepthDraw
+                        cullMode: Material.NoCulling
+                        property TextureInput uTex: TextureInput { texture: Texture { source: vfxSystem ? vfxSystem.smokeFlipbookUrl : "" } }
+                        property real uTime: vfxSystem ? vfxSystem.vfxTime : 0.0
+                        property real uFlipbook: 1.0
+                        property real uFlipbookFps: 18.0
+                        property real uAdditive: 0.0
+                        property real uDepthFadeScale: 180.0
+                        property real uEmissiveBoost: 0.15
+                        fragmentShader: "vfx_soft_particle.frag"
+                    }
+                ]
+            }
+            Model {
+                visible: typeof crashFx !== "undefined" && crashFx !== null
+                geometry: crashFx ? crashFx.cubeGeo : null
+                instancing: crashFx ? crashFx.skidInstancing : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [
+                    PrincipledMaterial {
+                        baseColor: "#141619"
+                        roughness: 0.95
+                        alphaMode: PrincipledMaterial.Blend
+                        cullMode: Material.NoCulling
+                    }
+                ]
+            }
+
+            // VfxSystem Pooled Soft VFX, Irregular Shards, Portals, Beams, Building Damage & The Veil
+            Model {
+                visible: typeof vfxSystem !== "undefined" && vfxSystem !== null && !root.carViewerMode
+                geometry: vfxSystem ? vfxSystem.shardGeo : null
+                instancing: vfxSystem ? vfxSystem.shardInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.72; alphaMode: PrincipledMaterial.Blend; cullMode: Material.NoCulling } ]
+            }
+            Model {
+                visible: typeof vfxSystem !== "undefined" && vfxSystem !== null && !root.carViewerMode
+                geometry: vfxSystem ? vfxSystem.groundQuadGeo : null
+                instancing: vfxSystem ? vfxSystem.decalInstancing : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [
+                    CustomMaterial {
+                        shadingMode: CustomMaterial.Shaded
+                        sourceBlend: CustomMaterial.SrcAlpha
+                        destinationBlend: CustomMaterial.OneMinusSrcAlpha
+                        depthDrawMode: Material.NeverDepthDraw
+                        cullMode: Material.NoCulling
+                        property TextureInput uTex: TextureInput { texture: Texture { source: vfxSystem ? vfxSystem.shockwaveRingUrl : "" } }
+                        property real uTime: vfxSystem ? vfxSystem.vfxTime : 0.0
+                        property real uFlipbook: 0.0
+                        property real uFlipbookFps: 18.0
+                        property real uAdditive: 0.0
+                        property real uDepthFadeScale: 240.0
+                        property real uEmissiveBoost: 1.5
+                        fragmentShader: "vfx_soft_particle.frag"
+                    }
+                ]
+            }
+            Model {
+                visible: typeof vfxSystem !== "undefined" && vfxSystem !== null && !root.carViewerMode
+                geometry: vfxSystem ? vfxSystem.groundQuadGeo : null
+                instancing: vfxSystem ? vfxSystem.shadowInstancing : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [
+                    PrincipledMaterial {
+                        baseColorMap: Texture { source: vfxSystem ? vfxSystem.shadowDecalUrl : "" }
+                        lighting: PrincipledMaterial.NoLighting
+                        alphaMode: PrincipledMaterial.Blend
+                        depthDrawMode: Material.NeverDepthDraw
+                        cullMode: Material.NoCulling
+                    }
+                ]
+            }
+            Model {
+                visible: typeof vfxSystem !== "undefined" && vfxSystem !== null && !root.carViewerMode
+                geometry: vfxSystem ? vfxSystem.quadGeo : null
+                instancing: vfxSystem ? vfxSystem.damageInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [
+                    PrincipledMaterial {
+                        baseColorMap: Texture { source: vfxSystem ? vfxSystem.facadeDamageUrl : "" }
+                        alphaMode: PrincipledMaterial.Blend
+                        roughness: 0.90
+                        cullMode: Material.NoCulling
+                    }
+                ]
+            }
+            Model {
+                visible: typeof vfxSystem !== "undefined" && vfxSystem !== null && !root.carViewerMode
+                geometry: vfxSystem ? vfxSystem.beamGeo : null
+                instancing: vfxSystem ? vfxSystem.beamInstancing : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [
+                    PrincipledMaterial {
+                        baseColor: "#00e6ff"
+                        emissiveFactor: Qt.vector3d(1.6, 2.2, 2.6)
+                        lighting: PrincipledMaterial.NoLighting
+                        alphaMode: PrincipledMaterial.Blend
+                        depthDrawMode: Material.NeverDepthDraw
+                        cullMode: Material.NoCulling
+                    }
+                ]
+            }
+            Model {
+                visible: typeof vfxSystem !== "undefined" && vfxSystem !== null && !root.carViewerMode
+                geometry: vfxSystem ? vfxSystem.quadGeo : null
+                instancing: vfxSystem ? vfxSystem.portalInstancing : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [
+                    CustomMaterial {
+                        shadingMode: CustomMaterial.Shaded
+                        sourceBlend: CustomMaterial.SrcAlpha
+                        destinationBlend: CustomMaterial.One
+                        depthDrawMode: Material.NeverDepthDraw
+                        cullMode: Material.NoCulling
+                        property TextureInput uTex: TextureInput { texture: Texture { source: vfxSystem ? vfxSystem.portalSpiralUrl : "" } }
+                        property real uTime: vfxSystem ? vfxSystem.vfxTime : 0.0
+                        property real uFlipbook: 0.0
+                        property real uFlipbookFps: 18.0
+                        property real uAdditive: 1.0
+                        property real uDepthFadeScale: 160.0
+                        property real uEmissiveBoost: 2.2
+                        fragmentShader: "vfx_soft_particle.frag"
+                    }
+                ]
+            }
+            Model {
+                visible: typeof vfxSystem !== "undefined" && vfxSystem !== null && !root.carViewerMode
+                geometry: vfxSystem ? vfxSystem.quadGeo : null
+                instancing: vfxSystem ? vfxSystem.smokeInstancing : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [
+                    CustomMaterial {
+                        shadingMode: CustomMaterial.Shaded
+                        sourceBlend: CustomMaterial.SrcAlpha
+                        destinationBlend: CustomMaterial.OneMinusSrcAlpha
+                        depthDrawMode: Material.NeverDepthDraw
+                        cullMode: Material.NoCulling
+                        property TextureInput uTex: TextureInput { texture: Texture { source: vfxSystem ? vfxSystem.smokeFlipbookUrl : "" } }
+                        property real uTime: vfxSystem ? vfxSystem.vfxTime : 0.0
+                        property real uFlipbook: 1.0
+                        property real uFlipbookFps: 20.0
+                        property real uAdditive: 0.0
+                        property real uDepthFadeScale: 180.0
+                        property real uEmissiveBoost: 0.15
+                        fragmentShader: "vfx_soft_particle.frag"
+                    }
+                ]
+            }
+            Model {
+                visible: typeof vfxSystem !== "undefined" && vfxSystem !== null && !root.carViewerMode
+                geometry: vfxSystem ? vfxSystem.quadGeo : null
+                instancing: vfxSystem ? vfxSystem.fireInstancing : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [
+                    CustomMaterial {
+                        shadingMode: CustomMaterial.Shaded
+                        sourceBlend: CustomMaterial.SrcAlpha
+                        destinationBlend: CustomMaterial.One
+                        depthDrawMode: Material.NeverDepthDraw
+                        cullMode: Material.NoCulling
+                        property TextureInput uTex: TextureInput { texture: Texture { source: vfxSystem ? vfxSystem.fireFlipbookUrl : "" } }
+                        property real uTime: vfxSystem ? vfxSystem.vfxTime : 0.0
+                        property real uFlipbook: 1.0
+                        property real uFlipbookFps: 24.0
+                        property real uAdditive: 1.0
+                        property real uDepthFadeScale: 180.0
+                        property real uEmissiveBoost: 2.5
+                        fragmentShader: "vfx_soft_particle.frag"
+                    }
+                ]
+            }
+            Model {
+                visible: typeof vfxSystem !== "undefined" && vfxSystem !== null && !root.carViewerMode
+                geometry: vfxSystem ? vfxSystem.quadGeo : null
+                instancing: vfxSystem ? vfxSystem.glowInstancing : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [
+                    CustomMaterial {
+                        shadingMode: CustomMaterial.Shaded
+                        sourceBlend: CustomMaterial.SrcAlpha
+                        destinationBlend: CustomMaterial.One
+                        depthDrawMode: Material.NeverDepthDraw
+                        cullMode: Material.NoCulling
+                        property TextureInput uTex: TextureInput { texture: Texture { source: vfxSystem ? vfxSystem.radialGlowUrl : "" } }
+                        property real uTime: vfxSystem ? vfxSystem.vfxTime : 0.0
+                        property real uFlipbook: 0.0
+                        property real uFlipbookFps: 18.0
+                        property real uAdditive: 1.0
+                        property real uDepthFadeScale: 180.0
+                        property real uEmissiveBoost: 2.6
+                        fragmentShader: "vfx_soft_particle.frag"
+                    }
+                ]
+            }
+            Model {
+                visible: typeof vfxSystem !== "undefined" && vfxSystem !== null && !root.carViewerMode
+                geometry: vfxSystem ? vfxSystem.quadGeo : null
+                instancing: vfxSystem ? vfxSystem.sparkInstancing : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [
+                    CustomMaterial {
+                        shadingMode: CustomMaterial.Shaded
+                        sourceBlend: CustomMaterial.SrcAlpha
+                        destinationBlend: CustomMaterial.One
+                        depthDrawMode: Material.NeverDepthDraw
+                        cullMode: Material.NoCulling
+                        property TextureInput uTex: TextureInput { texture: Texture { source: vfxSystem ? vfxSystem.sparkStreakUrl : "" } }
+                        property real uTime: vfxSystem ? vfxSystem.vfxTime : 0.0
+                        property real uFlipbook: 0.0
+                        property real uFlipbookFps: 18.0
+                        property real uAdditive: 1.0
+                        property real uDepthFadeScale: 180.0
+                        property real uEmissiveBoost: 3.0
+                        fragmentShader: "vfx_soft_particle.frag"
+                    }
+                ]
+            }
+            // The Veil Perimeter Dome (Story Mode only)
+            Model {
+                visible: typeof vfxSystem !== "undefined" && vfxSystem !== null && vfxSystem.veilAlpha > 0.01 && !root.carViewerMode && gameManager && gameManager.storyActive
+                geometry: vfxSystem ? vfxSystem.veilDomeGeo : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [
+                    CustomMaterial {
+                        shadingMode: CustomMaterial.Shaded
+                        sourceBlend: CustomMaterial.SrcAlpha
+                        destinationBlend: CustomMaterial.One
+                        depthDrawMode: Material.NeverDepthDraw
+                        cullMode: Material.NoCulling
+                        property TextureInput uHexTex: TextureInput { texture: Texture { source: vfxSystem ? vfxSystem.hexVeilUrl : ""; tilingModeHorizontal: Texture.Repeat; tilingModeVertical: Texture.Repeat } }
+                        property real uTime: vfxSystem ? vfxSystem.vfxTime : 0.0
+                        property vector3d uCarPos: vehicleCtrl ? Qt.vector3d(vehicleCtrl.posX, vehicleCtrl.posY, vehicleCtrl.posZ) : Qt.vector3d(0, 0, 0)
+                        property real uVeilAlpha: vfxSystem ? vfxSystem.veilAlpha : 1.0
+                        fragmentShader: "vfx_veil.frag"
+                    }
+                ]
+            }
+            // Pooled Flickering Dynamic Lights
+            PointLight { visible: vfxSystem && vfxSystem.light0Active; position: vfxSystem ? vfxSystem.light0Pos : Qt.vector3d(0,0,0); color: vfxSystem ? vfxSystem.light0Color : "#ffaa44"; brightness: vfxSystem ? vfxSystem.light0Brightness : 0; quadraticFade: 0.02 }
+            PointLight { visible: vfxSystem && vfxSystem.light1Active; position: vfxSystem ? vfxSystem.light1Pos : Qt.vector3d(0,0,0); color: vfxSystem ? vfxSystem.light1Color : "#ffaa44"; brightness: vfxSystem ? vfxSystem.light1Brightness : 0; quadraticFade: 0.02 }
+            PointLight { visible: vfxSystem && vfxSystem.light2Active; position: vfxSystem ? vfxSystem.light2Pos : Qt.vector3d(0,0,0); color: vfxSystem ? vfxSystem.light2Color : "#ffaa44"; brightness: vfxSystem ? vfxSystem.light2Brightness : 0; quadraticFade: 0.02 }
+            PointLight { visible: vfxSystem && vfxSystem.light3Active; position: vfxSystem ? vfxSystem.light3Pos : Qt.vector3d(0,0,0); color: vfxSystem ? vfxSystem.light3Color : "#ffaa44"; brightness: vfxSystem ? vfxSystem.light3Brightness : 0; quadraticFade: 0.02 }
+
+            // AlienFleet Ships (Mothership, Carriers, Dropships, Fighters & Rotating Rings)
+            Model {
+                visible: typeof alienFleet !== "undefined" && alienFleet !== null && !root.carViewerMode
+                geometry: alienFleet ? alienFleet.mothershipGeo : null
+                instancing: alienFleet ? alienFleet.mothershipInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.42; metalness: 0.65; emissiveFactor: Qt.vector3d(0.08, 0.28, 0.34) } ]
+            }
+            Model {
+                visible: typeof alienFleet !== "undefined" && alienFleet !== null && !root.carViewerMode
+                geometry: alienFleet ? alienFleet.carrierGeo : null
+                instancing: alienFleet ? alienFleet.carrierInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.38; metalness: 0.62; emissiveFactor: Qt.vector3d(0.10, 0.32, 0.38) } ]
+            }
+            Model {
+                visible: typeof alienFleet !== "undefined" && alienFleet !== null && !root.carViewerMode
+                geometry: alienFleet ? alienFleet.dropshipGeo : null
+                instancing: alienFleet ? alienFleet.dropshipInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.40; metalness: 0.58; emissiveFactor: Qt.vector3d(0.10, 0.30, 0.36) } ]
+            }
+            Model {
+                visible: typeof alienFleet !== "undefined" && alienFleet !== null && !root.carViewerMode
+                geometry: alienFleet ? alienFleet.fighterGeo : null
+                instancing: alienFleet ? alienFleet.fighterInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.36; metalness: 0.62; emissiveFactor: Qt.vector3d(0.12, 0.34, 0.42) } ]
+            }
+            Model {
+                visible: typeof alienFleet !== "undefined" && alienFleet !== null && !root.carViewerMode
+                geometry: alienFleet ? alienFleet.ringGeo : null
+                instancing: alienFleet ? alienFleet.ringInstancing : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.30; metalness: 0.70; emissiveFactor: Qt.vector3d(0.14, 0.55, 0.65) } ]
+            }
+
+            // RailwaySystem Part A: Indian Broad-Gauge Track Corridor, OHE Catenary, Signals & Level Crossings
+            Model {
+                visible: typeof railwaySystem !== "undefined" && railwaySystem !== null && !root.carViewerMode
+                geometry: railwaySystem ? railwaySystem.corridorGeo : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.62; metalness: 0.35 } ]
+            }
+            Model {
+                visible: typeof railwaySystem !== "undefined" && railwaySystem !== null && !root.carViewerMode
+                geometry: railwaySystem ? railwaySystem.oheGeo : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.45; metalness: 0.65 } ]
+            }
+            Model {
+                visible: typeof railwaySystem !== "undefined" && railwaySystem !== null && !root.carViewerMode
+                geometry: railwaySystem ? railwaySystem.crossingStaticGeo : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.78; metalness: 0.15 } ]
+            }
+            Model {
+                visible: typeof railwaySystem !== "undefined" && railwaySystem !== null && !root.carViewerMode
+                geometry: railwaySystem ? railwaySystem.barrierArmGeo : null
+                instancing: railwaySystem ? railwaySystem.barrierInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.45; metalness: 0.25 } ]
+            }
+            Model {
+                visible: typeof railwaySystem !== "undefined" && railwaySystem !== null && !root.carViewerMode
+                geometry: railwaySystem ? railwaySystem.milePostGeo : null
+                instancing: railwaySystem ? railwaySystem.milePostInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.65 } ]
+            }
+            Model {
+                visible: typeof railwaySystem !== "undefined" && railwaySystem !== null && !root.carViewerMode
+                geometry: railwaySystem ? railwaySystem.signalPostGeo : null
+                instancing: railwaySystem ? railwaySystem.signalPostInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.55; metalness: 0.45 } ]
+            }
+            Model {
+                visible: typeof railwaySystem !== "undefined" && railwaySystem !== null && !root.carViewerMode
+                geometry: railwaySystem ? railwaySystem.lightQuadGeo : null
+                instancing: railwaySystem ? railwaySystem.crossingLightInstancing : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [ PrincipledMaterial { baseColor: "#ff2a2a"; emissiveFactor: Qt.vector3d(3.5, 0.4, 0.4); lighting: PrincipledMaterial.NoLighting; cullMode: Material.NoCulling } ]
+            }
+            // Part B: Parallel Platforms, Covered Sheds, Footbridge, Station Building, 9 Shops, Stalls & Forecourt
+            Model {
+                visible: typeof railwaySystem !== "undefined" && railwaySystem !== null && !root.carViewerMode
+                geometry: railwaySystem ? railwaySystem.stationGeo : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.72; metalness: 0.18 } ]
+            }
+            Model {
+                visible: typeof railwaySystem !== "undefined" && railwaySystem !== null && !root.carViewerMode
+                geometry: railwaySystem ? railwaySystem.signBoardGeo : null
+                instancing: railwaySystem ? railwaySystem.signBoardInstancing : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [
+                    PrincipledMaterial {
+                        baseColorMap: Texture { source: railwaySystem ? railwaySystem.signAtlasUrl : "" }
+                        lighting: PrincipledMaterial.NoLighting
+                        cullMode: Material.NoCulling
+                    }
+                ]
+            }
+            Model {
+                visible: typeof railwaySystem !== "undefined" && railwaySystem !== null && !root.carViewerMode
+                geometry: railwaySystem ? railwaySystem.shutterGeo : null
+                instancing: railwaySystem ? railwaySystem.shutterInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.55; metalness: 0.45 } ]
+            }
+            Model {
+                visible: typeof railwaySystem !== "undefined" && railwaySystem !== null && !root.carViewerMode
+                geometry: railwaySystem ? railwaySystem.forecourtVehGeo : null
+                instancing: railwaySystem ? railwaySystem.forecourtVehInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.48; metalness: 0.30 } ]
+            }
+            // Part C: 9-Coach EMU Trains, Driving Cabs, Sliding Doors, Bogies & Coach Interiors
+            Model {
+                visible: typeof railwaySystem !== "undefined" && railwaySystem !== null && !root.carViewerMode
+                geometry: railwaySystem ? railwaySystem.coachGeo : null
+                instancing: railwaySystem ? railwaySystem.coachInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.38; metalness: 0.25 } ]
+            }
+            Model {
+                visible: typeof railwaySystem !== "undefined" && railwaySystem !== null && !root.carViewerMode
+                geometry: railwaySystem ? railwaySystem.coachCabGeo : null
+                instancing: railwaySystem ? railwaySystem.coachCabInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.35; metalness: 0.30 } ]
+            }
+            Model {
+                visible: typeof railwaySystem !== "undefined" && railwaySystem !== null && !root.carViewerMode
+                geometry: railwaySystem ? railwaySystem.coachDoorGeo : null
+                instancing: railwaySystem ? railwaySystem.coachDoorInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.40; metalness: 0.40 } ]
+            }
+            Model {
+                visible: typeof railwaySystem !== "undefined" && railwaySystem !== null && !root.carViewerMode
+                geometry: railwaySystem ? railwaySystem.bogieGeo : null
+                instancing: railwaySystem ? railwaySystem.bogieInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.60; metalness: 0.65 } ]
+            }
+            Model {
+                visible: typeof railwaySystem !== "undefined" && railwaySystem !== null && !root.carViewerMode
+                geometry: railwaySystem ? railwaySystem.interiorGeo : null
+                instancing: railwaySystem ? railwaySystem.interiorInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.65 } ]
+            }
+            // Part D: 250 Instanced Passengers, Vendors & Porters
+            Model {
+                visible: typeof railwaySystem !== "undefined" && railwaySystem !== null && !root.carViewerMode
+                geometry: railwaySystem ? railwaySystem.agentGeo : null
+                instancing: railwaySystem ? railwaySystem.agentInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.80 } ]
+            }
+            // DamageStateSystem (Craters, Burned Cars, Irregular Rubble & Facade Damage)
+            Model {
+                visible: typeof damageState !== "undefined" && damageState !== null && !root.carViewerMode
+                geometry: damageState ? damageState.craterGeo : null
+                instancing: damageState ? damageState.craterInstancing : null
+                castsShadows: false
+                receivesShadows: false
+                materials: [ PrincipledMaterial { baseColorMap: Texture { source: vfxSystem ? vfxSystem.scorchDecalUrl : "" } alphaMode: PrincipledMaterial.Blend; depthDrawMode: Material.NeverDepthDraw; cullMode: Material.NoCulling } ]
+            }
+            Model {
+                visible: typeof damageState !== "undefined" && damageState !== null && !root.carViewerMode
+                geometry: damageState ? damageState.wreckGeo : null
+                instancing: damageState ? damageState.wreckInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.88; metalness: 0.25 } ]
+            }
+            Model {
+                visible: typeof damageState !== "undefined" && damageState !== null && !root.carViewerMode
+                geometry: damageState ? damageState.rubbleGeo : null
+                instancing: damageState ? damageState.rubbleInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.92 } ]
+            }
+            Model {
+                visible: typeof damageState !== "undefined" && damageState !== null && !root.carViewerMode
+                geometry: damageState ? damageState.facadeDmgGeo : null
+                instancing: damageState ? damageState.facadeDmgInstancing : null
+                castsShadows: false
+                receivesShadows: true
+                materials: [ PrincipledMaterial { baseColorMap: Texture { source: vfxSystem ? vfxSystem.facadeDamageUrl : "" } alphaMode: PrincipledMaterial.Blend; cullMode: Material.NoCulling } ]
+            }
+            // Act 0 Burning Bus Obstacle (Beat 70%)
+            Model {
+                visible: typeof act0System !== "undefined" && act0System !== null && act0System.active
+                geometry: act0System ? act0System.busObstacleGeo : null
+                instancing: act0System ? act0System.busObstacleInstancing : null
+                castsShadows: false; receivesShadows: true
+                materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.85 } ]
+            }
+
             // Player Drivable Car (Rebuilt from Qt Quick 3D built-in primitives only: #Cube, #Cylinder)
             Node {
                 id: playerCarNode
-                visible: !root.carViewerMode
+                visible: !root.carViewerMode && !root.isIncident3DActive && !root.isMainMenu
                 position: Qt.vector3d(vehicleCtrl.posX, vehicleCtrl.posY, vehicleCtrl.posZ)
                 eulerRotation.y: -vehicleCtrl.yawDeg
                 opacity: 1.0
 
-                // Parented First-Person Cockpit Camera Rig
-                // Specification: Right-Hand Drive, eye at car-local coords:
-                // x = +0.38m (right seat), y = 1.15m above ground, z = 0.10m behind car centre.
-                // Inside cabin, below roof line (1.35m) and behind windscreen base.
-                // Moves and rotates in lockstep with the car node!
+                // Slope alignment wrapper (pitch & roll follow underlying road/ramp surface)
                 Node {
-                    id: cockpitCameraRig
-                    position: Qt.vector3d(
-                        0.38 + (vehicleCtrl ? vehicleCtrl.cockpitShakeX : 0.0),
-                        1.12 + (vehicleCtrl ? vehicleCtrl.cockpitShakeY : 0.0),
-                        0.08
-                    )
-                    eulerRotation.y: -(vehicleCtrl ? vehicleCtrl.headYaw : 0.0)
-                    eulerRotation.x: -9.5 + (vehicleCtrl ? vehicleCtrl.headPitch : 0.0)
+                    id: carSlopeNode
+                    eulerRotation.x: vehicleCtrl ? vehicleCtrl.slopePitchDeg : 0.0
+                    eulerRotation.z: vehicleCtrl ? vehicleCtrl.slopeRollDeg : 0.0
 
-                    PerspectiveCamera {
-                        id: cockpitCamera
-                        clipNear: 0.05
-                        clipFar: 3000
-                        fieldOfView: 75
-                        frustumCullingEnabled: true
+                    // Parented First-Person Cockpit Camera Rig
+                    // Specification: Right-Hand Drive, eye at car-local coords:
+                    // x = +0.38m (right seat), y = 1.15m above ground, z = 0.10m behind car centre.
+                    // Inside cabin, below roof line (1.35m) and behind windscreen base.
+                    // Moves and rotates in lockstep with the car node!
+                    Node {
+                        id: cockpitCameraRig
+                        position: Qt.vector3d(
+                            0.38 + (vehicleCtrl ? vehicleCtrl.cockpitShakeX : 0.0),
+                            1.12 + (vehicleCtrl ? vehicleCtrl.cockpitShakeY : 0.0),
+                            0.08
+                        )
+                        eulerRotation.y: -(vehicleCtrl ? vehicleCtrl.headYaw : 0.0)
+                        eulerRotation.x: -9.5 + (vehicleCtrl ? vehicleCtrl.headPitch : 0.0)
+
+                        PerspectiveCamera {
+                            id: cockpitCamera
+                            clipNear: 0.05
+                            clipFar: 3000
+                            fieldOfView: 75
+                            frustumCullingEnabled: true
+                        }
                     }
-                }
 
-                CarVisualModel {
-                    id: playerCarVisual
-                    displayMode: 1
-                    controller: vehicleCtrl
-                    wheelRollDeg: vehicleCtrl ? vehicleCtrl.wheelRollDeg : 0.0
-                    steerAngleDeg: vehicleCtrl ? vehicleCtrl.steerAngleDeg : 0.0
-                    pitchDeg: vehicleCtrl ? vehicleCtrl.pitchDeg : 0.0
-                    rollDeg: vehicleCtrl ? vehicleCtrl.rollDeg : 0.0
-                    isBraking: vehicleCtrl ? vehicleCtrl.isBraking : false
-                    castsShadows: root.shadowsEnabled
-                    speedoDialMat: speedoDialMat
-                    tachoDialMat: tachoDialMat
-                    mfdScreenMat: mfdScreenMat
-                    radioScreenMat: radioScreenMat
+                    CarVisualModel {
+                        id: playerCarVisual
+                        displayMode: 1
+                        controller: vehicleCtrl
+                        wheelRollDeg: vehicleCtrl ? vehicleCtrl.wheelRollDeg : 0.0
+                        steerAngleDeg: vehicleCtrl ? vehicleCtrl.steerAngleDeg : 0.0
+                        pitchDeg: vehicleCtrl ? vehicleCtrl.pitchDeg : 0.0
+                        rollDeg: vehicleCtrl ? vehicleCtrl.rollDeg : 0.0
+                        isBraking: vehicleCtrl ? vehicleCtrl.isBraking : false
+                        castsShadows: root.shadowsEnabled
+                        speedoDialMat: speedoDialMat
+                        tachoDialMat: tachoDialMat
+                        mfdScreenMat: mfdScreenMat
+                        radioScreenMat: radioScreenMat
+                    }
                 }
             }
 
@@ -1587,9 +2888,10 @@ Window {
                     castsShadows: root.shadowsEnabled
                     receivesShadows: true
                 }
-                // South Pillar
+                // South Pillar (tilts slightly during Incident road crack)
                 Model {
                     position: Qt.vector3d(-119.5, 1.6, -170.7)
+                    eulerRotation.z: root.isIncident3DActive ? incidentPlayer.gatePillarLeanDeg : 0.0
                     scale: Qt.vector3d(0.008, 0.032, 0.008)
                     source: "#Cube"
                     materials: [gatePillarMat]
@@ -1682,10 +2984,25 @@ Window {
                     }
                 ]
             }
+
+            // Landmark Audit Footprint & 15m Pickup Zone Debug Outlines (F4 Gallery / F8)
+            Model {
+                id: landmarkAuditDebugModel
+                visible: !root.carViewerMode && (root.galleryMode || root.showCollisionDebug)
+                geometry: landmarkAudit.debugOutlineGeometry
+                materials: [
+                    PrincipledMaterial {
+                        vertexColorsEnabled: true
+                        lighting: PrincipledMaterial.NoLighting
+                        roughness: 1.0
+                    }
+                ]
+            }
         }
 
         MouseArea {
             anchors.fill: parent
+            hoverEnabled: root.isMainMenu
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             property real lastX: 0
             property real lastY: 0
@@ -1697,6 +3014,11 @@ Window {
             }
 
             onPositionChanged: function(mouse) {
+                if (root.isMainMenu) {
+                    root.menuMouseX = (mouse.x / Math.max(1.0, root.width)) - 0.5
+                    root.menuMouseY = (mouse.y / Math.max(1.0, root.height)) - 0.5
+                    return
+                }
                 if (root.carViewerMode) {
                     if (mouse.buttons & Qt.LeftButton) {
                         var dxTurntable = mouse.x - lastX
@@ -1752,7 +3074,7 @@ Window {
         running: true
         repeat: true
         onTriggered: {
-            var totalTris = tileManager.totalTriangles + landmarkBuilder.triangleCount + campusBuilder.groundTriangleCount + campusBuilder.buildingsTriangleCount + streetFurniture.totalTriangles + trafficSystem.totalTriangles
+            var totalTris = tileManager.totalTriangles + landmarkBuilder.triangleCount + landmarkAudit.triangleCount + campusBuilder.groundTriangleCount + campusBuilder.buildingsTriangleCount + streetFurniture.totalTriangles + trafficSystem.totalTriangles
             var totalTrees = tileManager.visibleTreeCount + streetFurniture.visibleStreetTrees
             var propsTotal = streetFurniture.visibleLamps + streetFurniture.visibleWires + streetFurniture.visibleSignals + streetFurniture.visibleBusShelters + streetFurniture.visibleStalls + streetFurniture.visibleUmbrellas + streetFurniture.visibleHoardings
             console.warn("[RuntimeStats] FPS: " + (root.currentFps > 0 ? root.currentFps.toFixed(1) : "60.0") +
@@ -1786,7 +3108,7 @@ Window {
 
                 root.statsLogTimer += 0.5
                 if (root.statsLogTimer >= 0.5) {
-                    var totalTris = tileManager.totalTriangles + landmarkBuilder.triangleCount + campusBuilder.groundTriangleCount + campusBuilder.buildingsTriangleCount + streetFurniture.totalTriangles + trafficSystem.totalTriangles
+                    var totalTris = tileManager.totalTriangles + landmarkBuilder.triangleCount + landmarkAudit.triangleCount + campusBuilder.groundTriangleCount + campusBuilder.buildingsTriangleCount + streetFurniture.totalTriangles + trafficSystem.totalTriangles
                     var totalTrees = tileManager.visibleTreeCount + streetFurniture.visibleStreetTrees
                     var propsTotal = streetFurniture.visibleLamps + streetFurniture.visibleWires + streetFurniture.visibleSignals + streetFurniture.visibleBusShelters + streetFurniture.visibleStalls + streetFurniture.visibleUmbrellas + streetFurniture.visibleHoardings
                     console.warn("[RuntimeStats] FPS: " + root.currentFps.toFixed(1) +
@@ -1801,7 +3123,7 @@ Window {
                                  " | Shadows: " + (root.shadowsEnabled ? (root.drivingMode ? "SOFT (60m)" : "SOFT (150m)") : "OFF"))
                 }
 
-                if (tileManager.initialLoadingDone) {
+                if (tileManager.initialLoadingDone && (!incidentPlayer || incidentPlayer.mode === 0)) {
                     if (root.shadowsEnabled && root.currentFps < 55.0) {
                         root.lowFpsStreak += 1
                         if (root.lowFpsStreak >= 4) {
@@ -1818,13 +3140,105 @@ Window {
                 }
             }
 
+            if (root.f17WindowRemaining > 0.0) {
+                root.f17WindowRemaining = Math.max(0.0, root.f17WindowRemaining - dt)
+            }
+
             if (root.carViewerMode) {
                 root.turntableAngle = (root.turntableAngle + dt * 25.0) % 360.0
                 return
             }
 
+            var reduceFx = gameManager ? gameManager.reduceMotion : false
+
+            if (root.isSlides && typeof slidePlayer !== "undefined" && slidePlayer) {
+                slidePlayer.updateSkipHold(root.holdingSkipKey, dt)
+                slidePlayer.tick(dt, root.currentFps, reduceFx)
+                return
+            }
+
+            if (typeof incidentPlayer !== "undefined" && incidentPlayer && incidentPlayer.mode !== 0) {
+                if (incidentPlayer.mode === 1) {
+                    incidentPlayer.stepPrewarm(tileManager, streetFurniture)
+                } else if (incidentPlayer.mode === 2) {
+                    tileManager.updateCameraView(incidentPlayer.camX, incidentPlayer.camY, incidentPlayer.camZ, incidentPlayer.camYaw, incidentPlayer.camPitch, root.width, root.height, 120.0)
+                    streetFurniture.updateCamera(incidentPlayer.camX, incidentPlayer.camY, incidentPlayer.camZ)
+                    if (root.pendingBakeGrabFrame >= 0) {
+                        if (root.pendingBakeGrabWait > 0) {
+                            root.pendingBakeGrabWait--
+                        } else {
+                            var grabIdx = root.pendingBakeGrabFrame
+                            root.pendingBakeGrabFrame = -1
+                            incidentPlayer.captureBakeFrame(grabIdx)
+                        }
+                    }
+                } else if (incidentPlayer.mode === 3 || incidentPlayer.mode === 4) {
+                    incidentPlayer.updateSkipHold(root.holdingSkipKey, dt)
+                    incidentPlayer.tickPlayback(dt, root.currentFps, reduceFx)
+                    if (incidentPlayer.mode === 4) {
+                        tileManager.updateCameraView(incidentPlayer.camX, incidentPlayer.camY, incidentPlayer.camZ, incidentPlayer.camYaw, incidentPlayer.camPitch, root.width, root.height, 120.0)
+                        streetFurniture.updateCamera(incidentPlayer.camX, incidentPlayer.camY, incidentPlayer.camZ)
+                    }
+                }
+                return
+            }
+
+            if (root.isMainMenu) {
+                root.menuClock += dt
+                cinematicPlayer.tickMainMenuAmbient(dt, root.menuClock)
+                tileManager.updateCameraView(cameraRig.menuOrbitPos.x, cameraRig.menuOrbitPos.y, cameraRig.menuOrbitPos.z, -cameraRig.menuOrbitYaw, -16.0, root.width, root.height, 120.0)
+                streetFurniture.updateCamera(cameraRig.menuOrbitPos.x, cameraRig.menuOrbitPos.y, cameraRig.menuOrbitPos.z)
+                trafficSystem.tick(dt, -120.0, 0.0, -168.0, false)
+                return
+            }
+
+            if (menuScreens.blocksGameplay) {
+                return
+            }
+
+            if (gameManager) {
+                gameManager.tick(dt)
+            }
+            if (root.actCardRemaining > 0.0) {
+                root.actCardRemaining = Math.max(0.0, root.actCardRemaining - dt)
+            }
+            if (root.isCutsceneActive) {
+                tileManager.updateCameraView(cutsceneSystem.camX, cutsceneSystem.camY, cutsceneSystem.camZ, cutsceneSystem.camYaw, cutsceneSystem.camPitch, root.width, root.height, 120.0)
+                streetFurniture.updateCamera(cutsceneSystem.camX, cutsceneSystem.camY, cutsceneSystem.camZ)
+                return
+            }
+
+            root.zonePulseClock += dt
+
+            if (typeof vfxSystem !== "undefined" && vfxSystem) {
+                var cPos = root.drivingMode ? Qt.vector3d(vehicleCtrl.camPosX, vehicleCtrl.camPosY, vehicleCtrl.camPosZ) : root.camPos
+                var cYaw = root.drivingMode ? -vehicleCtrl.camYaw : root.yaw
+                var vPos = Qt.vector3d(vehicleCtrl.posX, vehicleCtrl.posY, vehicleCtrl.posZ)
+                vfxSystem.tick(dt, cPos, cYaw, vPos)
+                if (typeof alienFleet !== "undefined" && alienFleet) {
+                    alienFleet.tick(dt, vPos)
+                }
+                if (typeof railwaySystem !== "undefined" && railwaySystem) {
+                    railwaySystem.tick(dt, vPos)
+                }
+                if (typeof invasionDirector !== "undefined" && invasionDirector) {
+                    var tYaw = (root.drivingMode ? vehicleCtrl.yawDeg : -root.yaw) * Math.PI / 180.0
+                    var tDir = Qt.vector3d(Math.sin(tYaw), 0.0, -Math.cos(tYaw))
+                    invasionDirector.tick(dt, cPos, vPos, tDir, root.currentFps)
+                }
+                if (typeof damageState !== "undefined" && damageState) {
+                    damageState.tick(dt, cPos)
+                }
+                if (typeof act0System !== "undefined" && act0System) {
+                    act0System.tick(dt, root.currentFps)
+                }
+            }
+
             if (root.drivingMode) {
                 vehicleCtrl.update(dt, root.keyLookBehind)
+                landmarkAudit.updatePlayerTrigger(vehicleCtrl.posX, vehicleCtrl.posY, vehicleCtrl.posZ, vehicleCtrl.speedKmh, dt)
+                missionSystem.update(vehicleCtrl.posX, vehicleCtrl.posY, vehicleCtrl.posZ, vehicleCtrl.speedKmh, dt)
+                minimap.update(vehicleCtrl.posX, vehicleCtrl.posY, vehicleCtrl.posZ, vehicleCtrl.yawDeg, vehicleCtrl.speedKmh, dt)
                 if (root.showCollisionDebug) {
                     collisionDebugGeo.updateDebugMesh(vehicleCtrl)
                 }
@@ -1860,17 +3274,69 @@ Window {
                     var ny = Math.max(0.5, root.camPos.y + my * spd)
                     var nz = root.camPos.z + mz * spd
                     root.camPos = Qt.vector3d(nx, ny, nz)
+                    missionSystem.updateCameraDistance(nx, ny, nz)
                     tileManager.updateCameraView(nx, ny, nz, root.yaw, root.pitch, root.width, root.height, 150.0)
                     streetFurniture.updateCamera(nx, ny, nz)
                 }
+                minimap.update(root.camPos.x, root.camPos.y, root.camPos.z, -root.yaw, 0.0, dt)
                 trafficSystem.tick(dt, root.camPos.x, root.camPos.y, root.camPos.z, false)
             }
+
+            // Update off-screen edge arrow toward active objective & throttle minimap redraw (~2 Hz)
+            if (!root.galleryMode && !missionSystem.campaignComplete && view3d.camera) {
+                var cPos = view3d.camera.scenePosition
+                var cFwd = view3d.camera.forward
+                var cRight = view3d.camera.right
+                var cUp = view3d.camera.up
+                var toTx = missionSystem.targetEastM - cPos.x
+                var toTy = 2.0 - cPos.y
+                var toTz = -missionSystem.targetNorthM - cPos.z
+                var fwdD = toTx * cFwd.x + toTy * cFwd.y + toTz * cFwd.z
+                var rightD = toTx * cRight.x + toTy * cRight.y + toTz * cRight.z
+                var upD = toTx * cUp.x + toTy * cUp.y + toTz * cUp.z
+                var fovRad = (view3d.camera.fieldOfView || 60.0) * Math.PI / 180.0
+                var tanHalfV = Math.tan(fovRad * 0.5)
+                var aspect = Math.max(0.5, root.width / Math.max(1.0, root.height))
+                var tanHalfH = tanHalfV * aspect
+                var ndcX = fwdD > 0.1 ? (rightD / (fwdD * tanHalfH)) : (rightD >= 0 ? 1.5 : -1.5)
+                var ndcY = fwdD > 0.1 ? (-upD / (fwdD * tanHalfV)) : (-upD >= 0 ? 1.5 : -1.5)
+                var sx = (ndcX * 0.5 + 0.5) * root.width
+                var sy = (ndcY * 0.5 + 0.5) * root.height
+                var padX = 44.0
+                var padTop = 44.0
+                var padBottom = 74.0
+                var inView = (fwdD > 0.1) && sx >= padX && sx <= (root.width - padX) && sy >= padTop && sy <= (root.height - padBottom)
+                if (inView) {
+                    root.offscreenVisible = false
+                } else {
+                    var cx = root.width * 0.5
+                    var cy = (root.height - 30.0) * 0.5
+                    var dx = (fwdD > 0.1) ? (sx - cx) : (rightD >= 0 ? 1000.0 : -1000.0)
+                    var dy = (fwdD > 0.1) ? (sy - cy) : (-upD * 100.0)
+                    if (Math.abs(dx) < 1.0 && Math.abs(dy) < 1.0) dy = -1.0
+                    var halfW = cx - padX
+                    var halfH = cy - padTop
+                    var scale = Math.max(Math.abs(dx) / halfW, Math.abs(dy) / halfH)
+                    if (scale > 0.0001) {
+                        dx /= scale
+                        dy /= scale
+                    }
+                    root.offscreenX = cx + dx
+                    root.offscreenY = cy + dy
+                    root.offscreenAngleDeg = Math.atan2(dy, dx) * 180.0 / Math.PI
+                    root.offscreenVisible = true
+                }
+            } else {
+                root.offscreenVisible = false
+            }
+
+            root.radarTick += 1
         }
     }
 
     // HUD overlay (Adaptive for Driving Mode and Free-Fly Mode)
     Rectangle {
-        visible: !root.carViewerMode
+        visible: root.isGameplayVisible && !root.carViewerMode && !root.galleryMode
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.margins: 14
@@ -2055,6 +3521,108 @@ Window {
                 }
             }
 
+            // Active Story Mission Role & Live Distance Debug Line (F5: Skip, Shift+F5: Restart)
+            Rectangle { width: Math.max(240, hudCol.implicitWidth - 8); height: 1; color: "#334155" }
+            Row {
+                spacing: 8
+                Rectangle {
+                    height: 20
+                    width: actBadgeTxt.implicitWidth + 12
+                    radius: 4
+                    color: (gameManager && gameManager.storyActive) ? "#78350F" : "#0F172A"
+                    border.color: (gameManager && gameManager.storyActive) ? "#FBBF24" : "#38BDF8"
+                    Text {
+                        id: actBadgeTxt
+                        anchors.centerIn: parent
+                        text: (gameManager && gameManager.storyActive)
+                              ? ((typeof act0System !== "undefined" && act0System && act0System.active) ? "ACT 0 • THE ARRIVAL" : missionSystem.actName)
+                              : "EXPLORE MAP • SANDBOX"
+                        color: (gameManager && gameManager.storyActive) ? "#FEF3C7" : "#BAE6FD"
+                        font.pixelSize: 10
+                        font.bold: true
+                        font.family: "Consolas"
+                    }
+                }
+                Rectangle {
+                    visible: gameManager && gameManager.storyActive
+                    height: 20
+                    width: passTxt.implicitWidth + 12
+                    radius: 4
+                    color: "#064E3B"
+                    border.color: "#34D399"
+                    Text {
+                        id: passTxt
+                        anchors.centerIn: parent
+                        text: "PASSENGERS: " + missionSystem.passengersCount
+                        color: "#A7F3D0"
+                        font.pixelSize: 10
+                        font.bold: true
+                        font.family: "Consolas"
+                    }
+                }
+                Rectangle {
+                    visible: missionSystem.hasTimer && gameManager && gameManager.storyActive
+                    height: 20
+                    width: timerTxt.implicitWidth + 12
+                    radius: 4
+                    color: missionSystem.timeRemainingSec < 20 ? "#7F1D1D" : "#1E293B"
+                    border.color: missionSystem.timeRemainingSec < 20 ? "#F87171" : "#38BDF8"
+                    Text {
+                        id: timerTxt
+                        anchors.centerIn: parent
+                        text: {
+                            var sec = Math.max(0, Math.ceil(missionSystem.timeRemainingSec))
+                            var m = Math.floor(sec / 60)
+                            var s = sec % 60
+                            return "TIME " + m + ":" + (s < 10 ? "0" + s : s)
+                        }
+                        color: missionSystem.timeRemainingSec < 20 ? "#FCA5A5" : "#E0F2FE"
+                        font.pixelSize: 10
+                        font.bold: true
+                        font.family: "Consolas"
+                    }
+                }
+            }
+            Text {
+                visible: gameManager && gameManager.storyActive
+                text: (typeof act0System !== "undefined" && act0System && act0System.active)
+                      ? "ESCAPE LOOP: JU GATE 3 -> SHELTER YARD"
+                      : (missionSystem.missionTitle + " [" + missionSystem.objectiveType.toUpperCase() + "]")
+                color: "#FBBF24"
+                font.pixelSize: 11
+                font.bold: true
+                font.family: "Consolas"
+            }
+            Text {
+                visible: gameManager && gameManager.storyActive
+                width: 440
+                wrapMode: Text.WordWrap
+                text: (typeof act0System !== "undefined" && act0System && act0System.active)
+                      ? (act0System.promptText.length > 0 ? act0System.promptText : "Follow the route chevrons back to JU Campus Gate 3.")
+                      : missionSystem.roleSummary
+                color: "#F8FAFC"
+                font.pixelSize: 11
+            }
+            Text {
+                visible: gameManager && gameManager.storyActive
+                text: (typeof act0System !== "undefined" && act0System && act0System.active)
+                      ? ("Act 0 Progress: " + Math.round(act0System.progress * 100) + "% | F5: Skip Beat | F23: Replay Act 0")
+                      : (missionSystem.distanceDebugLine + " | F5: Skip")
+                color: missionSystem.forcedDetour ? "#FB923C" : "#38BDF8"
+                font.pixelSize: 10
+                font.bold: true
+                font.family: "Consolas"
+            }
+            Text {
+                visible: missionSystem.controlRadio.length > 0
+                width: 440
+                wrapMode: Text.WordWrap
+                text: (missionSystem.telegraphActive ? ("[ALERT " + missionSystem.telegraphRemainingSec.toFixed(1) + "s: " + missionSystem.nextBeatHeadline + "] ") : "") + missionSystem.controlRadio
+                color: missionSystem.telegraphActive ? "#FCA5A5" : "#A7F3D0"
+                font.pixelSize: 10
+                font.family: "Consolas"
+            }
+
             // Common Environment & Performance Stats
             Text {
                 text: "Vehicles: " + trafficSystem.vehicleCount + " | Peds: " + trafficSystem.pedestrianCount +
@@ -2086,7 +3654,7 @@ Window {
 
     // Controls cheat-sheet
     Rectangle {
-        visible: !root.carViewerMode
+        visible: root.isGameplayVisible && !root.carViewerMode && !root.galleryMode
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.margins: 14
@@ -2099,8 +3667,8 @@ Window {
             id: ctrlText
             anchors.centerIn: parent
             text: root.drivingMode
-                  ? "C: Camera (Chase/Cockpit/Hood) | WASD / Arrows: Drive | Space: Drift | V: Mode | T: Auto/Man | Shift/Ctrl: Shift | B: Rear | H: Horn | R: Reset | F2: Fly | F6: Crash | F7: Input | F8: Col | F9: Gate 3 | F10: Heading | F11: Cockpit Diag | F12: Car Viewer"
-                  : "WASD: Move | Drag: Look | Q/E: Alt | Shift: Fast | F2: Drive Car | 1..8: Jump | F8: Col | F9: Gate 3 | F10: Heading | F11: Cockpit Diag | F12: Car Viewer"
+                  ? "C: Cam | WASD: Drive | M: North/Hdg | [/]: Zoom | Tab: Full Map | X: Cancel Route | V: Mode | F2: Fly | F5: Skip"
+                  : "WASD: Move | Drag: Look | M: North/Hdg | [/]: Zoom | Tab: Full Map | X: Cancel Route | F2: Drive | F4: Gallery | F12: Viewer"
             color: "#D8E2EC"
             font.pixelSize: 11
         }
@@ -2111,7 +3679,8 @@ Window {
         visible: !root.carViewerMode && root.showInputDebug
         anchors.top: parent.top
         anchors.right: parent.right
-        anchors.margins: 14
+        anchors.topMargin: 76
+        anchors.rightMargin: 14
         width: 320
         height: debugCol.implicitHeight + 24
         color: "#E80E131B"
@@ -2144,6 +3713,25 @@ Window {
             }
 
             Rectangle { width: parent.width; height: 1; color: "#334155" }
+
+            Row {
+                Text { text: "Input Router:   "; color: "#94A3B8"; font.pixelSize: 11; font.family: "Consolas" }
+                Text {
+                    text: (typeof inputRouter !== "undefined" && inputRouter)
+                          ? (inputRouter.gameStateName + " -> [" + inputRouter.activeTarget + "]")
+                          : "N/A"
+                    color: "#34D399"
+                    font.pixelSize: 11; font.bold: true; font.family: "Consolas"
+                }
+            }
+            Row {
+                Text { text: "Active Focus:   "; color: "#94A3B8"; font.pixelSize: 11; font.family: "Consolas" }
+                Text {
+                    text: (typeof inputRouter !== "undefined" && inputRouter) ? (inputRouter.activeFocusItem + " (Overlay: " + inputRouter.blockingOverlay + ")") : "inputItem"
+                    color: "#A7F3D0"
+                    font.pixelSize: 10; font.family: "Consolas"
+                }
+            }
 
             Row {
                 Text { text: "Active Camera:  "; color: "#94A3B8"; font.pixelSize: 11; font.family: "Consolas" }
@@ -2340,6 +3928,1064 @@ Window {
                     font.pixelSize: 11; font.bold: true; font.family: "Consolas"
                 }
             }
+        }
+    }
+
+    // Elevation & Road Height Profile Panel (Toggled with F13 or Shift+F1)
+    Rectangle {
+        id: elevDebugPanel
+        visible: !root.carViewerMode && root.showElevationDebug
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.margins: 14
+        width: 400
+        height: elevCol.implicitHeight + 22
+        color: "#E80E131B"
+        radius: 8
+        border.color: "#F59E0B"
+        border.width: 1.5
+
+        Timer {
+            interval: 100
+            running: elevDebugPanel.visible
+            repeat: true
+            onTriggered: elevProfileCanvas.requestPaint()
+        }
+
+        Column {
+            id: elevCol
+            anchors.centerIn: parent
+            width: parent.width - 24
+            spacing: 6
+
+            Row {
+                spacing: 8
+                Rectangle {
+                    width: 10; height: 10; radius: 5
+                    color: "#F59E0B"
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Text {
+                    text: "ELEVATION & FLYOVER PROFILE (F13 / Shift+F1)"
+                    color: "#F59E0B"
+                    font.pixelSize: 12; font.bold: true; font.family: "Consolas"
+                }
+            }
+
+            Rectangle { width: parent.width; height: 1; color: "#334155" }
+
+            Row {
+                Text { text: "Surface / Lyr: "; color: "#94A3B8"; font.pixelSize: 11; font.family: "Consolas" }
+                Text {
+                    text: vehicleCtrl ? (vehicleCtrl.currentSurfaceType + " (Layer " + vehicleCtrl.currentLayer + ")") : "Ground"
+                    color: (vehicleCtrl && vehicleCtrl.currentLayer > 0) ? "#34D399" : "#F8FAFC"
+                    font.pixelSize: 11; font.bold: true; font.family: "Consolas"
+                }
+            }
+            Row {
+                Text { text: "Height / Vy:   "; color: "#94A3B8"; font.pixelSize: 11; font.family: "Consolas" }
+                Text {
+                    text: vehicleCtrl
+                          ? (vehicleCtrl.posY.toFixed(2) + " m | Vy: " + vehicleCtrl.verticalVel.toFixed(2) + " m/s | " + (vehicleCtrl.onGround ? "GROUNDED" : "AIRBORNE"))
+                          : "0.00 m"
+                    color: (vehicleCtrl && !vehicleCtrl.onGround) ? "#F87171" : "#38BDF8"
+                    font.pixelSize: 11; font.bold: true; font.family: "Consolas"
+                }
+            }
+            Row {
+                Text { text: "Slope P / R:   "; color: "#94A3B8"; font.pixelSize: 11; font.family: "Consolas" }
+                Text {
+                    text: vehicleCtrl
+                          ? ("Pitch: " + vehicleCtrl.slopePitchDeg.toFixed(2) + "° | Roll: " + vehicleCtrl.slopeRollDeg.toFixed(2) + "° | Land: " + vehicleCtrl.lastLandingImpactMs.toFixed(1) + " m/s")
+                          : "0°"
+                    color: "#E2E8F0"; font.pixelSize: 11; font.family: "Consolas"
+                }
+            }
+
+            Canvas {
+                id: elevProfileCanvas
+                width: parent.width
+                height: 110
+                onPaint: {
+                    var ctx = getContext("2d")
+                    ctx.clearRect(0, 0, width, height)
+                    ctx.fillStyle = "#0F172A"
+                    ctx.fillRect(0, 0, width, height)
+
+                    // Grid baseline
+                    ctx.strokeStyle = "#334155"
+                    ctx.lineWidth = 1
+                    ctx.beginPath()
+                    ctx.moveTo(8, height - 18)
+                    ctx.lineTo(width - 8, height - 18)
+                    ctx.moveTo(8, 16)
+                    ctx.lineTo(width - 8, 16)
+                    ctx.stroke()
+
+                    if (typeof elevationSystem === "undefined" || !vehicleCtrl) return
+                    var info = elevationSystem.nearestRoadProfile(vehicleCtrl.posX, vehicleCtrl.posZ, vehicleCtrl.posY)
+                    var samples = info.samples || []
+                    var totalLen = Math.max(1.0, info.profileLength || 100.0)
+                    var maxH = 8.0
+
+                    ctx.fillStyle = "#94A3B8"
+                    ctx.font = "10px Consolas"
+                    ctx.fillText((info.profileName || "Ground") + " (len " + totalLen.toFixed(0) + "m)", 10, 12)
+                    ctx.fillText("0m", 10, height - 5)
+                    ctx.fillText("7m", 10, 26)
+
+                    if (samples.length >= 2) {
+                        ctx.strokeStyle = "#F59E0B"
+                        ctx.lineWidth = 2
+                        ctx.beginPath()
+                        for (var i = 0; i < samples.length; ++i) {
+                            var sx = 32 + (samples[i].s / totalLen) * (width - 42)
+                            var sy = (height - 18) - (samples[i].h / maxH) * (height - 38)
+                            if (i === 0) ctx.moveTo(sx, sy)
+                            else ctx.lineTo(sx, sy)
+                        }
+                        ctx.stroke()
+
+                        var carS = Math.max(0.0, Math.min(totalLen, info.profileS || 0.0))
+                        var cx = 32 + (carS / totalLen) * (width - 42)
+                        var cy = (height - 18) - (Math.max(0.0, Math.min(maxH, vehicleCtrl.posY)) / maxH) * (height - 38)
+                        ctx.fillStyle = vehicleCtrl.onGround ? "#34D399" : "#F87171"
+                        ctx.beginPath()
+                        ctx.arc(cx, cy, 4.5, 0, Math.PI * 2)
+                        ctx.fill()
+                    }
+                }
+            }
+
+            Text {
+                text: "PgUp: Teleport to Flyover | F3: Open Test Gap | Shift+F3: Clear Gaps"
+                color: "#94A3B8"; font.pixelSize: 10; font.family: "Consolas"
+            }
+        }
+    }
+
+    // Landmark Gallery HUD (F4)
+    Rectangle {
+        visible: !root.carViewerMode && root.galleryMode
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: 14
+        anchors.topMargin: root.showInputDebug ? 250 : 14
+        width: 410
+        height: galleryCol.implicitHeight + 24
+        color: "#EC0B1220"
+        radius: 9
+        border.color: (root.galleryInfo.status === "WARN") ? "#F59E0B" : "#10B981"
+        border.width: 2
+
+        Column {
+            id: galleryCol
+            anchors.centerIn: parent
+            width: parent.width - 24
+            spacing: 6
+
+            Row {
+                width: parent.width
+                spacing: 8
+                Rectangle {
+                    width: statusBadge.implicitWidth + 14
+                    height: 22
+                    radius: 4
+                    color: (root.galleryInfo.status === "OK") ? "#065F46" : ((root.galleryInfo.status === "WARN") ? "#78350F" : "#7F1D1D")
+                    border.color: (root.galleryInfo.status === "OK") ? "#34D399" : ((root.galleryInfo.status === "WARN") ? "#FBBF24" : "#F87171")
+                    Text {
+                        id: statusBadge
+                        anchors.centerIn: parent
+                        text: root.galleryInfo.status || "OK"
+                        color: "#FFFFFF"
+                        font.pixelSize: 11
+                        font.bold: true
+                        font.family: "Consolas"
+                    }
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "LANDMARK GALLERY  [" + (landmarkAudit.galleryIndex + 1) + " / " + landmarkAudit.galleryCount + "]"
+                    color: "#38BDF8"
+                    font.pixelSize: 13
+                    font.bold: true
+                    font.family: "Consolas"
+                }
+            }
+
+            Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: (root.galleryInfo.name || "") + (root.galleryInfo.isApproximate ? "  [APPROXIMATE]" : "")
+                color: "#F8FAFC"
+                font.pixelSize: 14
+                font.bold: true
+            }
+            Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: "Board: " + (root.galleryInfo.displayName || "")
+                color: "#E2E8F0"
+                font.pixelSize: 11
+                font.family: "Consolas"
+            }
+
+            Rectangle { width: parent.width; height: 1; color: "#334155" }
+
+            Text {
+                text: "Match:  " + (root.galleryInfo.howFound || "") + "  (" + (root.galleryInfo.osmId || "") + ")"
+                color: "#CBD5E1"; font.pixelSize: 11; font.family: "Consolas"
+            }
+            Text {
+                text: "Coords: E " + Number(root.galleryInfo.eastM || 0).toFixed(1) + " m,  N " + Number(root.galleryInfo.northM || 0).toFixed(1) + " m"
+                color: "#93C5FD"; font.pixelSize: 11; font.family: "Consolas"
+            }
+            Text {
+                text: "Footprint: " + Number(root.galleryInfo.areaSqm || 0).toFixed(1) + " m2 | Floors: " + (root.galleryInfo.floors || 0) + " | Style: " + (root.galleryInfo.style || "")
+                color: "#CBD5E1"; font.pixelSize: 11; font.family: "Consolas"
+            }
+            Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: "Road: " + (root.galleryInfo.roadName || "") + " (" + Number(root.galleryInfo.roadDistM || 0).toFixed(1) + " m)"
+                color: "#A7F3D0"; font.pixelSize: 11; font.family: "Consolas"
+            }
+            Text {
+                text: "Pickup Zone (15m): E " + Number(root.galleryInfo.pickupEastM || 0).toFixed(1) + " m, N " + Number(root.galleryInfo.pickupNorthM || 0).toFixed(1) + " m"
+                color: "#FDE047"; font.pixelSize: 11; font.family: "Consolas"
+            }
+            Text {
+                visible: (root.galleryInfo.warnReason || "").length > 0 && root.galleryInfo.warnReason !== "-"
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: "WARN: " + (root.galleryInfo.warnReason || "")
+                color: "#FBBF24"; font.pixelSize: 11; font.family: "Consolas"
+            }
+
+            Rectangle { width: parent.width; height: 1; color: "#334155" }
+
+            Text {
+                text: "N: Next Landmark | P: Prev Landmark | F4: Exit Gallery"
+                color: "#94A3B8"; font.pixelSize: 10; font.family: "Consolas"
+            }
+        }
+    }
+
+    // Arrival Sound Hook (triggered when a PickupZone objective completes)
+    Connections {
+        target: missionSystem
+        function onObjectiveArrived(mid, title, tgt, cue) {
+            console.warn("[AudioHook] Triggered '" + cue + "' for " + mid + " (" + title + " @ " + tgt + ")")
+            if (typeof minimapView !== "undefined") minimapView.refreshCanvases()
+        }
+        function onProgressChanged() {
+            if (missionSystem.insidePickupZone || missionSystem.dwellProgress > 0.01) {
+                pickupRingCanvas.requestPaint()
+            }
+        }
+        function onActChanged(newAct) {
+            if (gameManager && gameManager.storyActive && gameManager.state === 3 && newAct !== "") {
+                root.actCardTitle = newAct
+                root.actCardRemaining = 3.5
+            }
+        }
+    }
+
+    // =========================================================================
+    // MISSION SEQUENCE UI (Prologue Prompt, Objective Reveal, Mission Card,
+    // Step Panel, Complete/Failed Cards)
+    // =========================================================================
+
+    // 1. Prologue Tutorial Prompt (NO markers until first mission card)
+    Rectangle {
+        visible: root.isGameplayVisible && gameManager && gameManager.storyActive && missionSystem.sequencePhase === 1 && !root.carViewerMode
+        anchors.top: parent.top
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.topMargin: 28
+        width: Math.max(420, proTxt.implicitWidth + 36)
+        height: 44
+        radius: 8
+        color: "#E8070C16"
+        border.color: "#38BDF8"
+        border.width: 1.5
+        Text {
+            id: proTxt
+            anchors.centerIn: parent
+            text: missionSystem.prologuePrompt + "  •  [Enter: Continue]"
+            color: "#E0F2FE"
+            font.pixelSize: 13
+            font.bold: true
+            font.family: "Consolas"
+        }
+    }
+
+    // 2. Objective Reveal Camera Banner (3s fly-over)
+    Rectangle {
+        visible: root.isGameplayVisible && gameManager && gameManager.storyActive && missionSystem.sequencePhase === 3 && !root.carViewerMode
+        anchors.top: parent.top
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.topMargin: 28
+        width: Math.max(360, revCol.implicitWidth + 44)
+        height: revCol.implicitHeight + 20
+        radius: 8
+        color: "#E809101E"
+        border.color: "#FBBF24"
+        border.width: 2
+        Column {
+            id: revCol
+            anchors.centerIn: parent
+            spacing: 2
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "OBJECTIVE REVEAL  •  [Enter: Skip]"
+                color: "#FBBF24"
+                font.pixelSize: 11
+                font.bold: true
+                font.family: "Consolas"
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: missionSystem.revealLabel
+                color: "#F8FAFC"
+                font.pixelSize: 17
+                font.bold: true
+                font.family: "Consolas"
+            }
+        }
+    }
+
+    // 3. Mission Card (slides in before Marker Reveal)
+    Rectangle {
+        visible: root.isGameplayVisible && gameManager && gameManager.storyActive && missionSystem.sequencePhase === 4 && !root.carViewerMode
+        anchors.centerIn: parent
+        width: 520
+        height: cardCol.implicitHeight + 40
+        radius: 12
+        color: "#F2080E1A"
+        border.color: "#FBBF24"
+        border.width: 2
+        Column {
+            id: cardCol
+            anchors.centerIn: parent
+            width: parent.width - 44
+            spacing: 10
+            Text { text: missionSystem.actName; color: "#FBBF24"; font.pixelSize: 12; font.bold: true; font.family: "Consolas" }
+            Text { text: missionSystem.missionTitle; color: "#FFFFFF"; font.pixelSize: 24; font.bold: true; font.family: "Consolas" }
+            Text { width: parent.width; wrapMode: Text.WordWrap; text: missionSystem.storyReason; color: "#CBD5E1"; font.pixelSize: 13; font.family: "Consolas" }
+            Rectangle { width: parent.width; height: 1; color: "#334155" }
+            Repeater {
+                model: missionSystem.stepList
+                delegate: Row {
+                    spacing: 8
+                    Text { text: modelData.completed ? "[✓]" : "[ ]"; color: modelData.completed ? "#34D399" : "#FBBF24"; font.pixelSize: 13; font.bold: true; font.family: "Consolas" }
+                    Text { text: modelData.text; color: "#F8FAFC"; font.pixelSize: 13; font.family: "Consolas" }
+                }
+            }
+            Row {
+                spacing: 14
+                Text { visible: missionSystem.hasTimer; text: "Timer: " + Math.round(missionSystem.timeLimitSec) + "s"; color: "#38BDF8"; font.pixelSize: 12; font.bold: true; font.family: "Consolas" }
+                Text { visible: missionSystem.upgradeUnlocked !== ""; text: "Reward: " + missionSystem.upgradeUnlocked; color: "#34D399"; font.pixelSize: 12; font.bold: true; font.family: "Consolas" }
+            }
+            Text { text: "Press Enter to begin"; color: "#94A3B8"; font.pixelSize: 11; font.family: "Consolas" }
+        }
+    }
+
+    // 4. Top-Left Objective Panel (under HUD: current step checkbox, distance, 6s fading hint)
+    Rectangle {
+        visible: root.isGameplayVisible && gameManager && gameManager.storyActive && (missionSystem.sequencePhase === 5 || missionSystem.sequencePhase === 6) && !root.carViewerMode && !root.galleryMode
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.leftMargin: 14
+        anchors.topMargin: 278
+        width: 340
+        height: objCol.implicitHeight + 18
+        radius: 8
+        color: "#DD0A111D"
+        border.color: "#FBBF24"
+        border.width: 1
+        Column {
+            id: objCol
+            anchors.centerIn: parent
+            width: parent.width - 20
+            spacing: 4
+            Row {
+                width: parent.width
+                spacing: 8
+                Text { text: "[ ]"; color: "#FBBF24"; font.pixelSize: 12; font.bold: true; font.family: "Consolas" }
+                Text { width: 225; wrapMode: Text.WordWrap; text: missionSystem.currentStepText; color: "#F8FAFC"; font.pixelSize: 12; font.bold: true; font.family: "Consolas" }
+                Text {
+                    text: missionSystem.straightDistM >= 1000 ? (missionSystem.straightDistM / 1000).toFixed(1) + "km" : Math.round(missionSystem.straightDistM) + "m"
+                    color: "#38BDF8"; font.pixelSize: 11; font.bold: true; font.family: "Consolas"
+                }
+            }
+            Text {
+                visible: missionSystem.hintOpacity > 0.01
+                opacity: missionSystem.hintOpacity
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: "Hint: " + missionSystem.currentStepHint
+                color: "#A7F3D0"
+                font.pixelSize: 11
+                font.family: "Consolas"
+            }
+        }
+    }
+
+    // 5. Mission Complete Card + Upgrade Unlocked + 3s Next Mission Teaser
+    Rectangle {
+        visible: root.isGameplayVisible && gameManager && gameManager.storyActive && missionSystem.sequencePhase === 7 && !root.carViewerMode
+        anchors.centerIn: parent
+        width: 500
+        height: compCol.implicitHeight + 40
+        radius: 12
+        color: "#F2061410"
+        border.color: "#34D399"
+        border.width: 2
+        Column {
+            id: compCol
+            anchors.centerIn: parent
+            width: parent.width - 40
+            spacing: 10
+            Text { text: "MISSION COMPLETE"; color: "#34D399"; font.pixelSize: 22; font.bold: true; font.letterSpacing: 2; font.family: "Consolas" }
+            Text { text: missionSystem.missionTitle + " • Passengers: " + missionSystem.passengersCount; color: "#F8FAFC"; font.pixelSize: 13; font.family: "Consolas" }
+            Rectangle {
+                visible: missionSystem.upgradeUnlocked !== ""
+                width: parent.width; height: 38; radius: 6; color: "#064E3B"; border.color: "#34D399"
+                Text {
+                    anchors.centerIn: parent
+                    text: "UPGRADE UNLOCKED: " + missionSystem.upgradeUnlocked + " (Gopal's Garage)"
+                    color: "#A7F3D0"; font.pixelSize: 12; font.bold: true; font.family: "Consolas"
+                }
+            }
+            Text { width: parent.width; wrapMode: Text.WordWrap; text: missionSystem.nextTeaser; color: "#FDE047"; font.pixelSize: 12; font.family: "Consolas" }
+            Row {
+                spacing: 12
+                Button {
+                    visible: missionSystem.upgradeUnlocked !== ""
+                    text: "Go to Garage"
+                    onClicked: missionSystem.openGarageFromComplete()
+                }
+                Button {
+                    text: "Continue [Enter]"
+                    onClicked: missionSystem.skipSequencePhase()
+                }
+            }
+        }
+    }
+
+    // 6. Mission Failed Card
+    Rectangle {
+        visible: root.isGameplayVisible && gameManager && gameManager.storyActive && missionSystem.sequencePhase === 8 && !root.carViewerMode
+        anchors.centerIn: parent
+        width: 440
+        height: failCol.implicitHeight + 40
+        radius: 12
+        color: "#F217070A"
+        border.color: "#EF4444"
+        border.width: 2
+        Column {
+            id: failCol
+            anchors.centerIn: parent
+            width: parent.width - 40
+            spacing: 12
+            Text { text: "MISSION FAILED"; color: "#F87171"; font.pixelSize: 24; font.bold: true; font.family: "Consolas" }
+            Text { text: missionSystem.failureReason; color: "#E2E8F0"; font.pixelSize: 13; font.family: "Consolas" }
+            Button {
+                text: "Retry from checkpoint"
+                onClicked: gameManager.restartFromCheckpoint()
+            }
+        }
+    }
+
+    // Act Title Card (shown briefly at each new Act)
+    Rectangle {
+        visible: root.isGameplayVisible && root.actCardRemaining > 0.0 && !root.carViewerMode
+        anchors.top: parent.top
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.topMargin: 130
+        width: Math.max(380, actCardCol.implicitWidth + 64)
+        height: actCardCol.implicitHeight + 30
+        radius: 10
+        color: "#E8070B14"
+        border.color: "#FBBF24"
+        border.width: 2
+        opacity: Math.min(1.0, root.actCardRemaining * 1.4)
+
+        Column {
+            id: actCardCol
+            anchors.centerIn: parent
+            spacing: 4
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: root.actCardTitle
+                color: "#FBBF24"
+                font.pixelSize: 22
+                font.bold: true
+                font.letterSpacing: 3
+                font.family: "Consolas"
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: missionSystem.missionTitle
+                color: "#F8FAFC"
+                font.pixelSize: 13
+                font.family: "Consolas"
+            }
+        }
+    }
+
+    // EventScheduler Telegraphed Hazard Warning Banner
+    Rectangle {
+        visible: root.isGameplayVisible && typeof eventScheduler !== "undefined" && eventScheduler && eventScheduler.warningActive
+        anchors.top: parent.top
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.topMargin: 22
+        width: Math.max(320, warnRow.implicitWidth + 32)
+        height: 36
+        radius: 6
+        color: "#E87F1D1D"
+        border.color: "#FBBF24"
+        border.width: 2
+
+        Row {
+            id: warnRow
+            anchors.centerIn: parent
+            spacing: 10
+            Text {
+                text: "WARNING"
+                color: "#FDE047"
+                font.pixelSize: 12
+                font.bold: true
+                font.family: "Consolas"
+            }
+            Text {
+                text: (eventScheduler ? eventScheduler.warningText : "") + " (" + (eventScheduler ? eventScheduler.warningRemainingSec.toFixed(1) : "0.0") + "s)"
+                color: "#FFFFFF"
+                font.pixelSize: 12
+                font.bold: true
+                font.family: "Consolas"
+            }
+        }
+    }
+
+    // DialogueSystem Subtitle / Radio Box (works while driving or in cutscenes; Enter skips)
+    Rectangle {
+        visible: (root.isGameplayVisible || root.isCutsceneActive) && typeof dialogueSystem !== "undefined" && dialogueSystem && dialogueSystem.active && !root.carViewerMode
+        anchors.bottom: parent.bottom
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottomMargin: root.isCutsceneActive ? 48 : 112
+        width: Math.min(parent.width - 120, 720)
+        height: dlgCol.implicitHeight + 24
+        radius: 8
+        color: (dialogueSystem && dialogueSystem.radioStyle) ? "#E608161E" : "#E6050912"
+        border.color: (dialogueSystem && dialogueSystem.radioStyle) ? "#38BDF8" : "#FBBF24"
+        border.width: 1.5
+
+        Column {
+            id: dlgCol
+            anchors.centerIn: parent
+            width: parent.width - 32
+            spacing: 6
+
+            Row {
+                width: parent.width
+                spacing: 8
+                Rectangle {
+                    visible: Boolean(dialogueSystem) && dialogueSystem.radioStyle
+                    width: 52; height: 18; radius: 4
+                    color: "#0284C7"
+                    anchors.verticalCenter: parent.verticalCenter
+                    Text { anchors.centerIn: parent; text: "RADIO"; color: "#FFFFFF"; font.pixelSize: 10; font.bold: true; font.family: "Consolas" }
+                }
+                Text {
+                    text: dialogueSystem ? dialogueSystem.speaker : ""
+                    color: (dialogueSystem && dialogueSystem.radioStyle) ? "#38BDF8" : "#FBBF24"
+                    font.pixelSize: 13
+                    font.bold: true
+                    font.family: "Consolas"
+                }
+                Item { width: 12; height: 1 }
+                Text {
+                    text: "[Enter: Skip]"
+                    color: "#64748B"
+                    font.pixelSize: 10
+                    font.family: "Consolas"
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+
+            Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: dialogueSystem ? dialogueSystem.text : ""
+                color: "#F8FAFC"
+                font.pixelSize: 15
+                font.family: "Consolas"
+            }
+        }
+    }
+
+    // Cutscene Skip Hint
+    Rectangle {
+        visible: root.isCutsceneActive
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: 24
+        width: csSkipTxt.implicitWidth + 24
+        height: 28
+        radius: 6
+        color: "#CC090D16"
+        border.color: "#94A3B8"
+        Text {
+            id: csSkipTxt
+            anchors.centerIn: parent
+            text: "Cutscene • Press Esc to skip"
+            color: "#E2E8F0"
+            font.pixelSize: 11
+            font.family: "Consolas"
+        }
+    }
+
+    // Active Ground Pickup Zone Progress Ring (1.5 s @ < 20 km/h car or <= 3 m on-foot)
+    Rectangle {
+        visible: !root.carViewerMode && !root.galleryMode && !missionSystem.campaignComplete && (missionSystem.insidePickupZone || missionSystem.dwellProgress > 0.01)
+        anchors.bottom: parent.bottom
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottomMargin: 28
+        width: 390
+        height: 76
+        color: "#EC0B1220"
+        radius: 10
+        border.color: "#FFC824"
+        border.width: 2
+
+        Row {
+            anchors.centerIn: parent
+            spacing: 14
+
+            Canvas {
+                id: pickupRingCanvas
+                width: 54
+                height: 54
+                anchors.verticalCenter: parent.verticalCenter
+                onPaint: {
+                    var ctx = getContext("2d")
+                    ctx.clearRect(0, 0, width, height)
+                    var cx = width * 0.5, cy = height * 0.5, r = 21
+                    ctx.lineWidth = 5
+                    ctx.strokeStyle = "#334155"
+                    ctx.beginPath()
+                    ctx.arc(cx, cy, r, 0, Math.PI * 2)
+                    ctx.stroke()
+
+                    var prog = Math.max(0.0, Math.min(1.0, missionSystem.dwellProgress))
+                    if (prog > 0.005) {
+                        ctx.strokeStyle = "#FFC824"
+                        ctx.beginPath()
+                        ctx.arc(cx, cy, r, -Math.PI * 0.5, -Math.PI * 0.5 + prog * Math.PI * 2)
+                        ctx.stroke()
+                    }
+                    ctx.fillStyle = "#F8FAFC"
+                    ctx.font = "bold 11px Consolas"
+                    ctx.textAlign = "center"
+                    ctx.textBaseline = "middle"
+                    ctx.fillText(Math.round(prog * 100) + "%", cx, cy)
+                }
+            }
+
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 3
+                Text {
+                    text: "ACTIVE PICKUP ZONE (R=" + missionSystem.targetRadiusM.toFixed(0) + "m)"
+                    color: "#FFC824"
+                    font.pixelSize: 12
+                    font.bold: true
+                    font.family: "Consolas"
+                }
+                Text {
+                    text: missionSystem.targetName
+                    color: "#F8FAFC"
+                    font.pixelSize: 12
+                    font.bold: true
+                }
+                Text {
+                    text: missionSystem.onFootMode
+                          ? (missionSystem.straightDistM <= 3.0 ? "HOLD POSITION (1.5s)" : "MOVE WITHIN 3m OF CENTRE (" + missionSystem.straightDistM.toFixed(1) + "m)")
+                          : (vehicleCtrl.speedKmh < 20.0 ? "BOARDING / HOLDING < 20 KM/H (" + (missionSystem.dwellProgress * 1.5).toFixed(1) + "/1.5s)" : "SLOW UNDER 20 KM/H (" + Math.round(vehicleCtrl.speedKmh) + " km/h)")
+                    color: (vehicleCtrl.speedKmh < 20.0 || missionSystem.onFootMode) ? "#34D399" : "#F87171"
+                    font.pixelSize: 10
+                    font.family: "Consolas"
+                }
+            }
+        }
+    }
+
+    // Objective Arrival Toast Popup
+    Rectangle {
+        visible: !root.carViewerMode && missionSystem.toastVisible
+        anchors.top: parent.top
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.topMargin: 76
+        width: Math.max(340, toastCol.implicitWidth + 36)
+        height: toastCol.implicitHeight + 22
+        color: "#F009131F"
+        radius: 10
+        border.color: "#FFC824"
+        border.width: 2
+
+        Column {
+            id: toastCol
+            anchors.centerIn: parent
+            spacing: 4
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: missionSystem.toastTitle
+                color: "#FFC824"
+                font.pixelSize: 14
+                font.bold: true
+                font.family: "Consolas"
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: missionSystem.toastMessage
+                color: "#F8FAFC"
+                font.pixelSize: 12
+            }
+        }
+    }
+
+    // Edge-of-Screen Off-Screen Active Objective Arrow + Distance
+    Item {
+        visible: typeof markerVisibility !== "undefined" && markerVisibility && markerVisibility.worldMarkersVisible && !markerVisibility.galleryOverride && !missionSystem.campaignComplete && root.offscreenVisible
+        x: root.offscreenX - 28
+        y: root.offscreenY - 28
+        width: 56
+        height: 56
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: 44
+            height: 44
+            radius: 22
+            color: "#D80B1220"
+            border.color: "#FFC824"
+            border.width: 2
+        }
+        Text {
+            anchors.centerIn: parent
+            anchors.verticalCenterOffset: -4
+            text: "▲"
+            color: "#FFC824"
+            font.pixelSize: 22
+            font.bold: true
+            rotation: root.offscreenAngleDeg + 90.0
+        }
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: -4
+            text: missionSystem.straightDistM >= 1000.0
+                  ? (missionSystem.straightDistM / 1000.0).toFixed(2) + " km"
+                  : Math.round(missionSystem.straightDistM) + " m"
+            color: "#FFE066"
+            font.pixelSize: 10
+            font.bold: true
+            font.family: "Consolas"
+            style: Text.Outline
+            styleColor: "#000000"
+        }
+    }
+
+    // Act 0 HUD Prompts, Radio Banner, Shelter Cutscene & Act 1 Title Card
+    Rectangle {
+        visible: root.isGameplayVisible && typeof act0System !== "undefined" && act0System && act0System.active && act0System.promptText.length > 0 && !act0System.shelterCutsceneActive && !act0System.act1TitleCardVisible
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        anchors.topMargin: 86
+        width: act0PromptTxt.implicitWidth + 32
+        height: 36
+        radius: 6
+        color: "#CC0F172A"
+        border.color: "#FACC15"
+        border.width: 1
+        z: 62
+        Text {
+            id: act0PromptTxt
+            anchors.centerIn: parent
+            text: act0System ? act0System.promptText : ""
+            color: "#FEF08A"
+            font.pixelSize: 13
+            font.bold: true
+            font.family: "Consolas"
+        }
+    }
+    Rectangle {
+        visible: root.isGameplayVisible && typeof act0System !== "undefined" && act0System && act0System.active && act0System.radioBanner.length > 0
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 88
+        width: Math.min(620, act0RadioTxt.implicitWidth + 34)
+        height: 44
+        radius: 8
+        color: "#D90F172A"
+        border.color: "#38BDF8"
+        border.width: 1
+        z: 62
+        Text {
+            id: act0RadioTxt
+            anchors.centerIn: parent
+            text: act0System ? act0System.radioBanner : ""
+            color: "#F8FAFC"
+            font.pixelSize: 13
+            font.bold: true
+        }
+    }
+    Rectangle {
+        visible: typeof act0System !== "undefined" && act0System && act0System.shelterCutsceneActive
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 44
+        width: 580
+        height: 92
+        radius: 8
+        color: "#E60F172A"
+        border.color: "#38BDF8"
+        border.width: 2
+        z: 94
+        Column {
+            anchors.centerIn: parent
+            spacing: 6
+            Text { text: "JU CAMPUS SHELTER  •  GATE SEALED"; color: "#FACC15"; font.pixelSize: 14; font.bold: true; anchors.horizontalCenter: parent.horizontalCenter }
+            Text { text: "Ramesh & Mira step out as Babu-da and survivors gather in the yard."; color: "#E2E8F0"; font.pixelSize: 12; anchors.horizontalCenter: parent.horizontalCenter }
+            Text { text: "Control (Radio): \"Jadavpur Station is under attack, they need you.\""; color: "#38BDF8"; font.pixelSize: 12; font.bold: true; anchors.horizontalCenter: parent.horizontalCenter }
+        }
+    }
+    Rectangle {
+        visible: typeof act0System !== "undefined" && act0System && act0System.act1TitleCardVisible
+        anchors.fill: parent
+        color: "#CC000000"
+        z: 95
+        Column {
+            anchors.centerIn: parent
+            spacing: 10
+            Text { text: "ACT 1  •  THE RIFT"; color: "#FACC15"; font.pixelSize: 38; font.bold: true; anchors.horizontalCenter: parent.horizontalCenter }
+            Text { text: "Jadavpur Station is under attack"; color: "#E2E8F0"; font.pixelSize: 16; anchors.horizontalCenter: parent.horizontalCenter }
+        }
+    }
+
+    // Invasion Director Debug Panel (F22)
+    Rectangle {
+        visible: root.showInvasionDebug && typeof invasionDirector !== "undefined" && invasionDirector
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: 18
+        anchors.bottomMargin: 56
+        width: 340
+        height: invCol.implicitHeight + 22
+        radius: 8
+        color: "#D90F172A"
+        border.color: "#F97316"
+        border.width: 1
+        z: 70
+        Column {
+            id: invCol
+            anchors.fill: parent
+            anchors.margins: 11
+            spacing: 6
+            Text { text: "INVASION DIRECTOR (F22)"; color: "#F97316"; font.pixelSize: 12; font.bold: true; font.family: "Consolas" }
+            Text {
+                text: "Active: " + (invasionDirector ? invasionDirector.active : false) +
+                      " | Intensity: " + (invasionDirector ? invasionDirector.intensity : 0) +
+                      (invasionDirector && invasionDirector.nearLayerSuspended ? " [NEAR PAUSED]" : "")
+                color: "#F8FAFC"; font.pixelSize: 11; font.family: "Consolas"
+            }
+            Text {
+                text: "Budgets: Ships=" + (invasionDirector ? invasionDirector.activeShips : 0) + "/6" +
+                      " | Beams=" + (invasionDirector ? invasionDirector.activeBeams : 0) + "/2" +
+                      " | Emit=" + (invasionDirector ? invasionDirector.activeParticleSystems : 0) + "/12"
+                color: "#CBD5E1"; font.pixelSize: 10; font.family: "Consolas"
+            }
+            Text {
+                text: "AdaptiveRate: " + (invasionDirector ? Math.round(invasionDirector.adaptiveRateScale * 100) : 100) + "%" +
+                      " | FPS: " + root.currentFps.toFixed(0) +
+                      (invasionDirector ? (" | " + invasionDirector.lastEventLog) : "")
+                color: "#7CE38B"; font.pixelSize: 10; font.family: "Consolas"; width: parent.width; elide: Text.ElideRight
+            }
+            Row {
+                spacing: 6
+                Text { text: "Intensity:"; color: "#94A3B8"; font.pixelSize: 11; anchors.verticalCenter: parent.verticalCenter }
+                Repeater {
+                    model: [-1, 0, 1, 2, 3, 4, 5]
+                    Rectangle {
+                        width: modelData < 0 ? 38 : 24; height: 22; radius: 4
+                        color: (invasionDirector && invasionDirector.manualIntensity === modelData) ? "#F97316" : "#1E293B"
+                        Text { anchors.centerIn: parent; text: modelData < 0 ? "Auto" : modelData; color: "#F8FAFC"; font.pixelSize: 10; font.bold: true }
+                        MouseArea { anchors.fill: parent; onClicked: { if (invasionDirector) invasionDirector.setManualIntensity(modelData); root.ensureGameFocus() } }
+                    }
+                }
+            }
+            Row {
+                spacing: 6
+                Rectangle {
+                    width: 82; height: 24; radius: 4; color: "#0369A1"
+                    Text { anchors.centerIn: parent; text: "Trigger Sky"; color: "#FFFFFF"; font.pixelSize: 10; font.bold: true }
+                    MouseArea { anchors.fill: parent; onClicked: { if (invasionDirector) invasionDirector.triggerSkyLayer(); root.ensureGameFocus() } }
+                }
+                Rectangle {
+                    width: 82; height: 24; radius: 4; color: "#B45309"
+                    Text { anchors.centerIn: parent; text: "Trigger Mid"; color: "#FFFFFF"; font.pixelSize: 10; font.bold: true }
+                    MouseArea { anchors.fill: parent; onClicked: { if (invasionDirector) invasionDirector.triggerMidLayer(); root.ensureGameFocus() } }
+                }
+                Rectangle {
+                    width: 86; height: 24; radius: 4; color: "#B91C1C"
+                    Text { anchors.centerIn: parent; text: "Trigger Near"; color: "#FFFFFF"; font.pixelSize: 10; font.bold: true }
+                    MouseArea { anchors.fill: parent; onClicked: { if (invasionDirector) invasionDirector.triggerNearLayer(); root.ensureGameFocus() } }
+                }
+            }
+            Rectangle {
+                width: 190; height: 24; radius: 4
+                color: (invasionDirector && invasionDirector.debugEnableInExplore) ? "#15803D" : "#334155"
+                Text { anchors.centerIn: parent; text: "ExploreMap Director: " + ((invasionDirector && invasionDirector.debugEnableInExplore) ? "ON" : "OFF"); color: "#FFFFFF"; font.pixelSize: 10; font.bold: true }
+                MouseArea { anchors.fill: parent; onClicked: { if (invasionDirector) invasionDirector.setDebugEnableInExplore(!invasionDirector.debugEnableInExplore); root.ensureGameFocus() } }
+            }
+        }
+    }
+
+    // Station Schedule & PA / Vendor Call Overlay (F14 / Near Station)
+    Rectangle {
+        visible: typeof railwaySystem !== "undefined" && railwaySystem && (root.showStationSchedule || railwaySystem.paAnnouncementText.length > 0 || railwaySystem.nearbyVendorCall.length > 0)
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.topMargin: 96
+        anchors.rightMargin: 18
+        width: 340
+        height: stationCol.implicitHeight + 20
+        radius: 8
+        color: "#CC0F172A"
+        border.color: "#38BDF8"
+        border.width: 1
+        z: 55
+        Column {
+            id: stationCol
+            anchors.fill: parent
+            anchors.margins: 10
+            spacing: 4
+            Text { text: "JADAVPUR RAILWAY STATION  •  যাদবপুর"; color: "#FACC15"; font.pixelSize: 12; font.bold: true; font.family: "Consolas" }
+            Text { text: "UP:   " + (railwaySystem ? railwaySystem.nextTrainUpText : ""); color: "#E2E8F0"; font.pixelSize: 11; font.family: "Consolas" }
+            Text { text: "DOWN: " + (railwaySystem ? railwaySystem.nextTrainDownText : ""); color: "#E2E8F0"; font.pixelSize: 11; font.family: "Consolas" }
+            Text { text: "Trains: " + (railwaySystem ? railwaySystem.activeTrainCount : 0) + " | Crowd: " + (railwaySystem ? railwaySystem.activeAgentCount : 0) + " | Shift+F14: Cycle"; color: "#94A3B8"; font.pixelSize: 10; font.family: "Consolas" }
+            Text {
+                visible: railwaySystem && railwaySystem.paAnnouncementText.length > 0
+                width: parent.width; wrapMode: Text.WordWrap
+                text: railwaySystem ? railwaySystem.paAnnouncementText : ""
+                color: "#38BDF8"; font.pixelSize: 11; font.bold: true
+            }
+            Text {
+                visible: railwaySystem && railwaySystem.nearbyVendorCall.length > 0
+                text: "Vendor: \"" + (railwaySystem ? railwaySystem.nearbyVendorCall : "") + "\""
+                color: "#FBBF24"; font.pixelSize: 11; font.bold: true
+            }
+        }
+    }
+
+    // Act Colour Grade Tint + Chromatic Impact / Veil EMP Overlay
+    Rectangle {
+        anchors.fill: parent
+        visible: !root.carViewerMode && typeof vfxSystem !== "undefined" && vfxSystem && vfxSystem.actGradeAlpha > 0.005
+        enabled: false
+        color: vfxSystem ? Qt.rgba(vfxSystem.actGradeTint.r, vfxSystem.actGradeTint.g, vfxSystem.actGradeTint.b, vfxSystem.actGradeAlpha) : "transparent"
+        z: 48
+    }
+    Rectangle {
+        anchors.fill: parent
+        visible: root.isGameplayVisible && typeof vfxSystem !== "undefined" && vfxSystem && (vfxSystem.chromaticAberration > 0.02 || vfxSystem.veilEmpRemaining > 0.01)
+        enabled: false
+        color: "transparent"
+        border.width: vfxSystem ? Math.round(4 + vfxSystem.chromaticAberration * 18) : 0
+        border.color: (vfxSystem && vfxSystem.veilEmpRemaining > 0.01) ? Qt.rgba(0.25, 0.92, 1.0, 0.45) : Qt.rgba(0.95, 0.25, 0.45, Math.min(0.45, vfxSystem ? vfxSystem.chromaticAberration * 0.45 : 0))
+        z: 49
+    }
+
+    // Smooth Full-Screen Red Vignette Flash on Big Crash Impacts (Gameplay Only, Zero Hard Border)
+    Rectangle {
+        anchors.fill: parent
+        visible: root.isGameplayVisible && vehicleCtrl && vehicleCtrl.vignetteFlash > 0.01
+        enabled: false
+        color: Qt.rgba(0.85, 0.05, 0.05, vehicleCtrl ? Math.min(0.28, vehicleCtrl.vignetteFlash * 0.30) : 0.0)
+    }
+
+    // Dedicated Minimap, GPS Routing, Turn-by-Turn Banner, Compass & Tab 5 km Full Map
+    Minimap {
+        id: minimapView
+        visible: root.isGameplayVisible && !root.carViewerMode && !root.galleryMode
+        minimapSys: minimap
+        vehicleSys: vehicleCtrl
+        missionSys: missionSystem
+        drivingMode: root.drivingMode
+        freeFlyX: root.camPos.x
+        freeFlyZ: root.camPos.z
+        freeFlyYaw: root.yaw
+        galleryMode: root.galleryMode
+        carViewerMode: root.carViewerMode
+        showFullMap: root.showFullMap
+        onToggleFullMapRequested: {
+            root.showFullMap = !root.showFullMap
+            if (root.showFullMap) minimapView.refreshCanvases()
+        }
+    }
+
+    // Main Menu, Story/Explore Submenus, Story Slides, Incident Cinematic, Briefing, Pause & Settings
+    MenuScreens {
+        id: menuScreens
+        gameMgr: gameManager
+        cinePlayer: cinematicPlayer
+        storySlideCtrl: slidePlayer
+        incidentCtrl: incidentPlayer
+        galleryMode: root.galleryMode
+        carViewerMode: root.carViewerMode
+    }
+
+    Connections {
+        target: incidentPlayer
+        function onReadyToGrabBakeFrame(frameIdx) {
+            tileManager.updateCameraView(incidentPlayer.camX, incidentPlayer.camY, incidentPlayer.camZ, incidentPlayer.camYaw, incidentPlayer.camPitch, root.width, root.height, 120.0)
+            streetFurniture.updateCamera(incidentPlayer.camX, incidentPlayer.camY, incidentPlayer.camZ)
+            root.pendingBakeGrabFrame = frameIdx
+            root.pendingBakeGrabWait = 0
+        }
+    }
+
+    Connections {
+        target: gameManager
+        function onStateChanged() {
+            if (!gameManager) return
+            if (gameManager.state === 0) {
+                minimap.cancelRoute() // No leftover route in Main Menu
+            } else if (gameManager.state === 1) {
+                root.drivingMode = false // Explore Map starts in free-fly
+                minimap.cancelRoute()    // No story route chevrons in Explore Map
+            } else if (gameManager.state === 3) {
+                root.drivingMode = true  // Story Playing starts in car
+                vehicleCtrl.resetChaseCamera()
+                minimap.setObjective("") // Restore active story route when Entering Story Playing
+            }
+            root.ensureGameFocus()
+            Qt.callLater(root.ensureGameFocus)
+        }
+        function onIntroPhaseChanged() {
+            if (!gameManager) return
+            root.holdingSkipKey = false
+            root.ensureGameFocus()
+            Qt.callLater(root.ensureGameFocus)
+        }
+        function onExploreLocationRequested(x, y, z, yawDeg, pitchDeg) {
+            root.jumpTo(x, y, z, yawDeg, pitchDeg, 30.0)
+        }
+        function onRequestSlotThumbnailCapture() {
+            view3d.grabToImage(function(res) {
+                if (res && res.image) gameManager.captureSlotThumbnail(res.image)
+            })
         }
     }
 

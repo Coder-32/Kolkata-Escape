@@ -916,7 +916,7 @@ void LandmarkBuilder::build() {
                 const int gateNum = obj.value("gateNumber").toInt(3);
                 buildUniversityGate(mb, gateNum);
             } else if (type == "railway_station") {
-                buildRailwayStation(mb);
+                // Handled by RailwaySystem (parallel to real tracks, no duplicate geometry)
             } else if (type == "bus_terminal") {
                 buildBusTerminal(mb);
             } else if (type == "lake_promenade") {

@@ -1,0 +1,80 @@
+{
+  "title": "ACT 0 - THE ARRIVAL",
+  "nextTitle": "ACT 1 - THE RIFT",
+  "minHealthFloor": 40.0,
+  "idleNudgeSec": 8.0,
+  "idlePushSec": 15.0,
+  "waypoints": [
+    { "label": "JU Gate 3 Start", "east": -127.3, "north": 171.0 },
+    { "label": "8B Bus Terminal South", "east": -65.8, "north": -108.4 },
+    { "label": "Jadavpur Station Link", "east": 210.0, "north": -190.0 },
+    { "label": "Raja SC Mullick North Return", "east": -135.0, "north": 85.0 },
+    { "label": "JU Gate 3 Shelter Yard", "east": -84.0, "north": 175.0 }
+  ],
+  "beats": [
+    {
+      "progress": 0.00,
+      "id": "BEAT_00_DRIVE",
+      "speaker": "Mira",
+      "line": "Ramesh, DRIVE!",
+      "prompt": "W accelerate  •  A / D steer",
+      "checkpoint": true
+    },
+    {
+      "progress": 0.08,
+      "id": "BEAT_08_COLLAPSE",
+      "speaker": "Babu-da",
+      "line": "Watch out! The building's coming down!",
+      "prompt": "S to brake",
+      "checkpoint": false
+    },
+    {
+      "progress": 0.20,
+      "id": "BEAT_20_DROPSHIP",
+      "speaker": "Mira",
+      "line": "Not that way! Dropship ahead — take the side lane!",
+      "prompt": "Space to drift around the corner",
+      "checkpoint": false
+    },
+    {
+      "progress": 0.35,
+      "id": "BEAT_35_CRACK",
+      "speaker": "Control (Radio)",
+      "line": "Seismic fracture dead ahead! Hold the wheel!",
+      "prompt": "Swerve around the ground crack",
+      "checkpoint": true
+    },
+    {
+      "progress": 0.50,
+      "id": "BEAT_50_STRAFE",
+      "speaker": "Mira",
+      "line": "Fighters on our tail! Keep your speed up!",
+      "prompt": "Don't stop! Keep above 40 km/h",
+      "checkpoint": false
+    },
+    {
+      "progress": 0.70,
+      "id": "BEAT_70_BUS",
+      "speaker": "Ramesh",
+      "line": "Burning bus across the lane — threading the needle!",
+      "prompt": "Thread the narrow gap",
+      "checkpoint": true
+    },
+    {
+      "progress": 0.85,
+      "id": "BEAT_85_GATE",
+      "speaker": "Mira",
+      "line": "The campus! Go go go!",
+      "prompt": "Drive through JU Gate 3 into the shelter yard!",
+      "checkpoint": false
+    },
+    {
+      "progress": 1.00,
+      "id": "BEAT_100_SHELTER",
+      "speaker": "Control (Radio)",
+      "line": "Jadavpur Station is under attack, they need you.",
+      "prompt": "",
+      "checkpoint": false
+    }
+  ]
+}

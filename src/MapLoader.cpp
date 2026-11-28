@@ -1,5 +1,6 @@
 #include "MapLoader.h"
 #include "CampusBuilder.h"
+#include "RailwaySystem.h"
 #include "earcut.hpp"
 
 #include <QDebug>
@@ -160,6 +161,8 @@ bool MapLoader::load() {
         return false;
     }
 
+    m_elevation.initialize(m_mapData);
+    m_landmarkAudit.auditAndRepair(m_mapData, m_elevation);
     loadManualLandmarkExclusions();
     precomputeBuildings();
     precomputeLandmarkHeights();
@@ -505,12 +508,48 @@ void MapLoader::precomputeBuildings() {
         if (CampusBuilder::isHeroCampusBuilding(bld, info.centroid)) {
             m_suppressedBuildings[i] = true;
         }
+        if (!m_suppressedBuildings[i] && m_landmarkAudit.isBuildingInRepairedCluster(i)) {
+            m_suppressedBuildings[i] = true;
+        }
         for (const auto &ez : m_exclusions) {
             const float dx = static_cast<float>(info.centroid.x()) - ez.x;
             const float dy = static_cast<float>(info.centroid.y()) - ez.y;
             if (dx * dx + dy * dy <= ez.radius * ez.radius) {
                 m_suppressedBuildings[i] = true;
                 break;
+            }
+        }
+        if (!m_suppressedBuildings[i] && m_elevation.buildingIntersectsFlyover(bld, info.centroid)) {
+            m_suppressedBuildings[i] = true;
+        }
+        // Clear railway 12 m track corridor & Jadavpur Station platform/forecourt site
+        if (!m_suppressedBuildings[i]) {
+            const float cx = static_cast<float>(info.centroid.x());
+            const float cy = static_cast<float>(info.centroid.y());
+            bool inRailClear = RailwaySystem::isPointInJadavpurSite(cx, cy);
+            if (!inRailClear) {
+                const auto &rails = m_mapData.railways();
+                for (const Railway &rw : rails) {
+                    if (rw.kind == QLatin1String("subway") || rw.kind == QLatin1String("tram")) continue;
+                    if (!rw.bounds.adjusted(-14.0, -14.0, 14.0, 14.0).contains(cx, cy)) continue;
+                    for (int k = 0; k + 1 < rw.points.size(); ++k) {
+                        const float ax = static_cast<float>(rw.points[k].x()), ay = static_cast<float>(rw.points[k].y());
+                        const float bx = static_cast<float>(rw.points[k + 1].x()), by = static_cast<float>(rw.points[k + 1].y());
+                        const float dx = bx - ax, dy = by - ay;
+                        const float l2 = dx * dx + dy * dy;
+                        float t = (l2 > 1e-6f) ? std::clamp(((cx - ax) * dx + (cy - ay) * dy) / l2, 0.0f, 1.0f) : 0.0f;
+                        const float px = ax + t * dx, py = ay + t * dy;
+                        if ((cx - px) * (cx - px) + (cy - py) * (cy - py) <= 144.0f) {
+                            inRailClear = true;
+                            break;
+                        }
+                    }
+                    if (inRailClear) break;
+                }
+            }
+            if (inRailClear) {
+                m_suppressedBuildings[i] = true;
+                ++m_railRemovedBuildingsCount;
             }
         }
 
@@ -548,6 +587,19 @@ void MapLoader::bucketFeaturesIntoTiles() {
             const float my = static_cast<float>(0.5 * (pts[si].y() + pts[si + 1].y()));
             TileKey k = worldToTile(mx, my);
             ensureTile(k).roadSegments.emplace_back(ei, si);
+        }
+    }
+
+    // 2b. Elevated flyover & approach ramp segments (from ElevationSystem profiles)
+    const auto &profiles = m_elevation.profiles();
+    for (int ei = 0; ei < static_cast<int>(profiles.size()); ++ei) {
+        const auto &wp = profiles[ei];
+        if (!m_elevation.isElevatedOrRampEdge(ei) || wp.skipMesh || wp.samples.size() < 2) continue;
+        for (int k = 0; k + 1 < static_cast<int>(wp.samples.size()); ++k) {
+            const float mx = 0.5f * (wp.samples[k].mapX + wp.samples[k + 1].mapX);
+            const float my = 0.5f * (wp.samples[k].mapY + wp.samples[k + 1].mapY);
+            TileKey tk = worldToTile(mx, my);
+            ensureTile(tk).elevatedSegs.emplace_back(ei, k);
         }
     }
 

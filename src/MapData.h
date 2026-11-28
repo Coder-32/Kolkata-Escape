@@ -36,6 +36,8 @@ struct RoadEdge {
     QString maxspeed;
     bool bridge = false;
     bool tunnel = false;
+    int layer = 0;
+    bool hasLayer = false;
     float length = 0.0f;
     QVector<QPointF> points;
     QRectF bounds;
@@ -72,6 +74,10 @@ struct Park {
 struct Railway {
     QString kind;
     QString name;
+    bool bridge = false;
+    bool tunnel = false;
+    int layer = 0;
+    bool hasLayer = false;
     QVector<QPointF> points;
     QRectF bounds;
 };

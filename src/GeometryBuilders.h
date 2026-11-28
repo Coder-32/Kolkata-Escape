@@ -41,10 +41,17 @@ struct MeshData {
 
 namespace GeometryBuilders {
 
+struct FlyoverTileMeshes {
+    MeshData roadSurface;
+    MeshData laneMarkings;
+    MeshData structures;
+};
+
 MeshData buildGroundMesh(const QRectF &worldBounds);
-MeshData buildRoadMesh(const MapData &data, const TileContent &tile);
-MeshData buildFootpathMesh(const MapData &data, const QHash<qint64, int> &nodeDegrees, const TileContent &tile);
-MeshData buildRoadMarkingMesh(const MapData &data, const TileContent &tile);
+MeshData buildRoadMesh(const MapData &data, const ElevationSystem &elevation, const TileContent &tile);
+MeshData buildFootpathMesh(const MapData &data, const ElevationSystem &elevation, const QHash<qint64, int> &nodeDegrees, const TileContent &tile);
+MeshData buildRoadMarkingMesh(const MapData &data, const ElevationSystem &elevation, const TileContent &tile);
+FlyoverTileMeshes buildFlyoverMeshes(const MapData &data, const ElevationSystem &elevation, const TileContent &tile);
 MeshData buildBuildingMesh(const MapData &data, const std::vector<BuildingInfo> &infos, const TileContent &tile);
 MeshData buildWaterMesh(const MapData &data, const TileContent &tile);
 MeshData buildParkMesh(const MapData &data, const TileContent &tile);

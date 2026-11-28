@@ -1,4 +1,5 @@
 #include "StreetFurniture.h"
+#include "RailwaySystem.h"
 
 #include <QDebug>
 #include <QDir>
@@ -384,6 +385,7 @@ void StreetFurniture::generateCityPlacements() {
     timer.start();
 
     const MapData &data = m_loader->mapData();
+    const ElevationSystem &elev = m_loader->elevationSystem();
     const auto &edges = data.edges();
     const auto &buildings = data.buildings();
     const auto &bInfos = m_loader->buildingInfos();
@@ -394,9 +396,15 @@ void StreetFurniture::generateCityPlacements() {
     const auto &rails = data.railways();
 
     // Spatial distance checks against nearest buildings, crossing roads, water & railway tracks
+    int railSiteSkippedProps = 0;
     auto isClearOfWaterAndRail = [&](float px, float py, float railClear) -> bool {
-        QRectF rq(px - railClear - 4.0f, py - railClear - 4.0f,
-                  (railClear + 4.0f) * 2.0f, (railClear + 4.0f) * 2.0f);
+        if (RailwaySystem::isPointInJadavpurSite(px, py)) {
+            ++railSiteSkippedProps;
+            return false;
+        }
+        const float effectiveRailClear = std::max(railClear, 12.0f);
+        QRectF rq(px - effectiveRailClear - 4.0f, py - effectiveRailClear - 4.0f,
+                  (effectiveRailClear + 4.0f) * 2.0f, (effectiveRailClear + 4.0f) * 2.0f);
         int minCx, maxCx, minCy, maxCy;
         grid.getCellRange(rq, minCx, maxCx, minCy, maxCy);
         for (int cy = minCy; cy <= maxCy; ++cy) {
@@ -412,14 +420,16 @@ void StreetFurniture::generateCityPlacements() {
                 }
                 for (int rli : grid.railwayCells[cellIdx]) {
                     const auto &rl = rails[rli];
-                    if (rl.kind == "subway" || !rl.bounds.adjusted(-railClear, -railClear, railClear, railClear).contains(px, py)) {
+                    if (rl.kind == "subway" || !rl.bounds.adjusted(-effectiveRailClear, -effectiveRailClear, effectiveRailClear, effectiveRailClear).contains(px, py)) {
                         continue;
                     }
-                    const float rcSq = railClear * railClear;
+                    const float rc = (rl.kind == "tram") ? railClear : effectiveRailClear;
+                    const float rcSq = rc * rc;
                     for (int k = 0; k + 1 < rl.points.size(); ++k) {
                         if (ptSegDistSq(px, py,
                                         static_cast<float>(rl.points[k].x()), static_cast<float>(rl.points[k].y()),
                                         static_cast<float>(rl.points[k + 1].x()), static_cast<float>(rl.points[k + 1].y())) < rcSq) {
+                            ++railSiteSkippedProps;
                             return false;
                         }
                     }
@@ -475,11 +485,17 @@ void StreetFurniture::generateCityPlacements() {
         }
     };
 
-    // 1. Lamp posts (every 30 m on primary/secondary), overhead wires between lamps, and street trees (10..14 m)
+    // 1. Lamp posts (every 30 m on primary/secondary & flyovers), overhead wires between lamps, and street trees (10..14 m)
     for (int ei = 0; ei < edges.size(); ++ei) {
         const RoadEdge &edge = edges[ei];
-        if (edge.bridge || edge.tunnel) continue;
-        if (edge.highwayType != HighwayType::Primary && edge.highwayType != HighwayType::Secondary) continue;
+        if (edge.tunnel) continue;
+        const bool isElevEdge = elev.isElevatedOrRampEdge(ei);
+        const ElevationSystem::WayProfile *wpElev = elev.profileForEdge(ei);
+        if (isElevEdge && wpElev && wpElev->skipMesh) continue;
+        if (!isElevEdge && edge.bridge) continue;
+        if (edge.highwayType != HighwayType::Primary &&
+            edge.highwayType != HighwayType::Secondary &&
+            !isElevEdge) continue;
         if (edge.points.size() < 2) continue;
 
         const float hw = roadWidth(edge) * 0.5f;
@@ -524,12 +540,31 @@ void StreetFurniture::generateCityPlacements() {
             const int side = ((lampStepIdx % 2) == 0) ? 1 : -1;
             const float px = -uy * static_cast<float>(side);
             const float py = ux * static_cast<float>(side);
-            const float lx = cx + px * (hw + 0.35f);
-            const float ly = cy + py * (hw + 0.35f);
+            const float lampOff = isElevEdge ? (hw + 0.50f) : (hw + 0.35f);
+            const float lx = cx + px * lampOff;
+            const float ly = cy + py * lampOff;
 
-            float bDist = 0, rClear = 0;
-            clearanceToBuildingsAndRoads(lx, ly, ei, bDist, rClear);
-            if (bDist < 0.8f || rClear < 0.8f || !isClearOfWaterAndRail(lx, ly, 3.0f)) continue;
+            float lampBaseY = 0.0f;
+            if (isElevEdge) {
+                lampBaseY = elev.edgeHeightAt(ei, d);
+                if (lampBaseY < 0.35f) continue; // Near flush ground join, ground curb handles it
+                if (wpElev && !wpElev->samples.empty()) {
+                    bool hasWall = true;
+                    for (size_t sk = 0; sk + 1 < wpElev->samples.size(); ++sk) {
+                        if (d <= wpElev->samples[sk + 1].s || sk + 2 == wpElev->samples.size()) {
+                            // Map side > 0 matches left normal (-uy, ux) in sample frame
+                            hasWall = (side > 0) ? wpElev->samples[sk].leftParapet : wpElev->samples[sk].rightParapet;
+                            break;
+                        }
+                    }
+                    if (!hasWall) continue; // Never place lamp post inside a Y-junction / deck merge
+                }
+            } else {
+                if (elev.isNearRampFootprint(lx, ly, 1.5f)) continue;
+                float bDist = 0, rClear = 0;
+                clearanceToBuildingsAndRoads(lx, ly, ei, bDist, rClear);
+                if (bDist < 0.8f || rClear < 0.8f || !isClearOfWaterAndRail(lx, ly, 3.0f)) continue;
+            }
 
             // Orient gooseneck arm inward toward road centerline: local +X = (-px, -py) in map -> (-px, 0, py) in 3D
             const float armInX = -px;
@@ -537,11 +572,11 @@ void StreetFurniture::generateCityPlacements() {
             const float yawDeg = std::atan2(-armInZ, armInX) * 180.0f / kPi;
 
             PropInstanceSpec spec;
-            spec.pos = QVector3D(lx, 0.0f, -ly);
+            spec.pos = QVector3D(lx, lampBaseY, -ly);
             spec.euler = QVector3D(0.0f, yawDeg, 0.0f);
             m_allLamps.push_back(spec);
 
-            const QVector3D wireNode(lx, 6.18f, -ly);
+            const QVector3D wireNode(lx, lampBaseY + 6.18f, -ly);
             if (side > 0) leftPoles.push_back(wireNode);
             else rightPoles.push_back(wireNode);
         }
@@ -555,11 +590,13 @@ void StreetFurniture::generateCityPlacements() {
                 const float len = diff.length();
                 if (len < 10.0f || len > 72.0f) continue;
 
+                const float horizLen = std::max(0.1f, std::hypot(diff.x(), diff.z()));
                 const float yawDeg = std::atan2(diff.x(), diff.z()) * 180.0f / kPi;
+                const float pitchDeg = -std::atan2(diff.y(), horizLen) * 180.0f / kPi;
                 PropInstanceSpec wire;
                 wire.pos = (a + b) * 0.5f;
                 wire.scale = QVector3D(1.0f, 1.0f, len);
-                wire.euler = QVector3D(0.0f, yawDeg, 0.0f);
+                wire.euler = QVector3D(pitchDeg, yawDeg, 0.0f);
                 m_allWires.push_back(wire);
             }
         };
@@ -567,46 +604,49 @@ void StreetFurniture::generateCityPlacements() {
         linkWireList(rightPoles);
 
         // Street trees along footpath (10..14 m deterministic spacing, building >= 3.0 m away, never on carriageway)
-        const float startOff = 5.0f + static_cast<float>(ei % 5);
-        for (int side : {1, -1}) {
-            float d = startOff + (side < 0 ? 4.5f : 0.0f);
-            while (d <= totalLen - 6.0f) {
-                const uint32_t h = static_cast<uint32_t>(ei) * 2654435761u ^ static_cast<uint32_t>(d * 10.0f) * 2246822519u;
-                const float step = 10.0f + static_cast<float>(h % 5u); // 10..14 m
+        if (!isElevEdge) {
+            const float startOff = 5.0f + static_cast<float>(ei % 5);
+            for (int side : {1, -1}) {
+                float d = startOff + (side < 0 ? 4.5f : 0.0f);
+                while (d <= totalLen - 6.0f) {
+                    const uint32_t h = static_cast<uint32_t>(ei) * 2654435761u ^ static_cast<uint32_t>(d * 10.0f) * 2246822519u;
+                    const float step = 10.0f + static_cast<float>(h % 5u); // 10..14 m
 
-                float cx, cy, ux, uy;
-                sampleAt(d, cx, cy, ux, uy);
-                const float px = -uy * static_cast<float>(side);
-                const float py = ux * static_cast<float>(side);
-                const float treeOff = hw + std::min(targetFw - 0.35f, 1.25f);
-                const float tx = cx + px * treeOff;
-                const float ty = cy + py * treeOff;
+                    float cx, cy, ux, uy;
+                    sampleAt(d, cx, cy, ux, uy);
+                    const float px = -uy * static_cast<float>(side);
+                    const float py = ux * static_cast<float>(side);
+                    const float treeOff = hw + std::min(targetFw - 0.35f, 1.25f);
+                    const float tx = cx + px * treeOff;
+                    const float ty = cy + py * treeOff;
 
-                float bDist = 0, rClear = 0;
-                clearanceToBuildingsAndRoads(tx, ty, ei, bDist, rClear);
-                // Must have footpath room outside carriageway, NO building within 3.0 m, and clear of water/rail
-                if (bDist >= 3.0f && rClear >= 1.6f && isClearOfWaterAndRail(tx, ty, 3.8f)) {
-                    // Check no duplicate natural/street tree too close (< 6 m)
-                    bool nearOther = false;
-                    QRectF tq(tx - 6.0f, ty - 6.0f, 12.0f, 12.0f);
-                    int tMinX, tMaxX, tMinY, tMaxY;
-                    grid.getCellRange(tq, tMinX, tMaxX, tMinY, tMaxY);
-                    for (int cyy = tMinY; cyy <= tMaxY && !nearOther; ++cyy) {
-                        for (int cxx = tMinX; cxx <= tMaxX && !nearOther; ++cxx) {
-                            for (int ti : grid.treeCells[cyy * grid.cols + cxx]) {
-                                const QPointF &tp = data.trees()[ti].pos;
-                                if (std::hypot(tp.x() - tx, tp.y() - ty) < 5.5) {
-                                    nearOther = true;
-                                    break;
+                    float bDist = 0, rClear = 0;
+                    clearanceToBuildingsAndRoads(tx, ty, ei, bDist, rClear);
+                    // Must have footpath room outside carriageway, NO building within 3.0 m, and clear of water/rail/ramps
+                    if (bDist >= 3.0f && rClear >= 1.6f && isClearOfWaterAndRail(tx, ty, 3.8f) &&
+                        !elev.isNearRampFootprint(tx, ty, 1.8f)) {
+                        // Check no duplicate natural/street tree too close (< 6 m)
+                        bool nearOther = false;
+                        QRectF tq(tx - 6.0f, ty - 6.0f, 12.0f, 12.0f);
+                        int tMinX, tMaxX, tMinY, tMaxY;
+                        grid.getCellRange(tq, tMinX, tMaxX, tMinY, tMaxY);
+                        for (int cyy = tMinY; cyy <= tMaxY && !nearOther; ++cyy) {
+                            for (int cxx = tMinX; cxx <= tMaxX && !nearOther; ++cxx) {
+                                for (int ti : grid.treeCells[cyy * grid.cols + cxx]) {
+                                    const QPointF &tp = data.trees()[ti].pos;
+                                    if (std::hypot(tp.x() - tx, tp.y() - ty) < 5.5) {
+                                        nearOther = true;
+                                        break;
+                                    }
                                 }
                             }
                         }
+                        if (!nearOther) {
+                            m_allStreetTrees.emplace_back(tx, ty);
+                        }
                     }
-                    if (!nearOther) {
-                        m_allStreetTrees.emplace_back(tx, ty);
-                    }
+                    d += step;
                 }
-                d += step;
             }
         }
     }
@@ -691,6 +731,7 @@ void StreetFurniture::generateCityPlacements() {
         bool ok = false;
         QVector3D pos;
         float yaw = 0.0f;
+        if (elev.isNearRampFootprint(static_cast<float>(bs.pos.x()), static_cast<float>(bs.pos.y()), 2.0f)) continue;
         snapToNearestRoad(static_cast<float>(bs.pos.x()), static_cast<float>(bs.pos.y()),
                           1.0f, 0.95f, ok, pos, yaw);
         if (!ok) {
@@ -769,7 +810,8 @@ void StreetFurniture::generateCityPlacements() {
 
             float bDist = 0, rClear = 0;
             clearanceToBuildingsAndRoads(wx, wy, -1, bDist, rClear);
-            if (bDist < 1.2f || rClear < 1.2f || !isClearOfWaterAndRail(wx, wy, 5.2f)) continue;
+            if (bDist < 1.2f || rClear < 1.2f || !isClearOfWaterAndRail(wx, wy, 5.2f) ||
+                elev.isNearRampFootprint(wx, wy, 1.8f)) continue;
             // Also keep hawkers outside Jadavpur Station platforms/tracks box
             if (std::hypot(wx - 372.0f, wy - (-179.7f)) < 26.0f) continue;
 
@@ -844,7 +886,8 @@ void StreetFurniture::generateCityPlacements() {
             << "busStops=" << m_allBusShelters.size()
             << "stalls=" << m_allStalls.size()
             << "umbrellas=" << m_allUmbrellas.size()
-            << "streetTrees=" << m_allStreetTrees.size();
+            << "streetTrees=" << m_allStreetTrees.size()
+            << "| railSiteSkippedProps=" << railSiteSkippedProps;
 }
 
 void StreetFurniture::initialize() {
@@ -876,7 +919,8 @@ void StreetFurniture::updateCamera(float camX, float camY, float camZ) {
     const float dx = camX - m_lastUpdateX;
     const float dy = camY - m_lastUpdateY;
     const float dz = camZ - m_lastUpdateZ;
-    if (dx * dx + dy * dy + dz * dz < 1.0f) return; // update every 1 m of camera travel
+    if (!m_forceUpdate && dx * dx + dy * dy + dz * dz < 1.0f) return; // update every 1 m of camera travel
+    m_forceUpdate = false;
     m_lastUpdateX = camX;
     m_lastUpdateY = camY;
     m_lastUpdateZ = camZ;
@@ -947,4 +991,137 @@ void StreetFurniture::updateCamera(float camX, float camY, float camZ) {
         m_visStreetTrees * 204;
 
     emit countsChanged();
+}
+
+bool StreetFurniture::hitLampPost(float wx, float wz, float speedKmh, float dirX, float dirZ) {
+    int bestIdx = -1;
+    float bestDistSq = 2.25f; // within 1.5 m
+    for (int i = 0; i < static_cast<int>(m_allLamps.size()); ++i) {
+        const float dx = m_allLamps[i].pos.x() - wx;
+        const float dz = m_allLamps[i].pos.z() - wz;
+        const float d2 = dx * dx + dz * dz;
+        if (d2 < bestDistSq) {
+            bestDistSq = d2;
+            bestIdx = i;
+        }
+    }
+    if (bestIdx < 0) return false;
+
+    for (const auto &existing : m_fallingLamps) {
+        if (existing.lampIdx == bestIdx && existing.targetAngle > 45.0f) {
+            return true; // Already fallen
+        }
+    }
+
+    FallingLampAnim anim;
+    anim.lampIdx = bestIdx;
+    const float dLen = std::hypot(dirX, dirZ);
+    anim.dirX = (dLen > 1e-4f) ? (dirX / dLen) : 0.0f;
+    anim.dirZ = (dLen > 1e-4f) ? (dirZ / dLen) : 1.0f;
+    // < 40 km/h dents/tilts (~10 deg); >= 60 km/h bends & falls (~84 deg); 40..60 bends (~32 deg)
+    if (speedKmh >= 60.0f) {
+        anim.targetAngle = 84.0f;
+    } else if (speedKmh >= 40.0f) {
+        anim.targetAngle = 32.0f;
+    } else {
+        anim.targetAngle = 10.0f;
+    }
+    m_fallingLamps.push_back(anim);
+    m_forceUpdate = true;
+    return true;
+}
+
+bool StreetFurniture::hitBreakableProp(float wx, float wz, float vx, float vz, QColor *outColor) {
+    auto launchProp = [&](std::vector<PropInstanceSpec> &vec, bool isUmbrella) -> bool {
+        int bestIdx = -1;
+        float bestDistSq = 2.4f;
+        for (int i = 0; i < static_cast<int>(vec.size()); ++i) {
+            const float dx = vec[i].pos.x() - wx;
+            const float dz = vec[i].pos.z() - wz;
+            const float d2 = dx * dx + dz * dz;
+            if (d2 < bestDistSq) {
+                bestDistSq = d2;
+                bestIdx = i;
+            }
+        }
+        if (bestIdx < 0) return false;
+        for (const auto &fp : m_flyingProps) {
+            if (fp.isUmbrella == isUmbrella && fp.propIdx == bestIdx) return false; // Already flying
+        }
+
+        if (outColor) *outColor = vec[bestIdx].color;
+        FlyingPropAnim anim;
+        anim.isUmbrella = isUmbrella;
+        anim.propIdx = bestIdx;
+        anim.baseY = vec[bestIdx].pos.y();
+        anim.vx = vx * 0.75f + (isUmbrella ? 2.5f : -2.0f);
+        anim.vy = isUmbrella ? 6.5f : 5.2f;
+        anim.vz = vz * 0.75f + (isUmbrella ? -2.0f : 2.5f);
+        anim.vrx = 220.0f;
+        anim.vry = 310.0f;
+        anim.vrz = 180.0f;
+        m_flyingProps.push_back(anim);
+        m_forceUpdate = true;
+        return true;
+    };
+
+    if (launchProp(m_allUmbrellas, true)) return true;
+    if (launchProp(m_allStalls, false)) return true;
+    return false;
+}
+
+void StreetFurniture::tick(float dt) {
+    if (dt <= 0.0f || (m_fallingLamps.empty() && m_flyingProps.empty())) return;
+    const float clampedDt = std::min(dt, 0.05f);
+    bool changed = false;
+
+    for (auto &fl : m_fallingLamps) {
+        if (fl.done || fl.lampIdx < 0 || fl.lampIdx >= static_cast<int>(m_allLamps.size())) continue;
+        fl.progress = std::min(1.0f, fl.progress + clampedDt / 0.55f);
+        const float eased = fl.progress * fl.progress * (3.0f - 2.0f * fl.progress);
+        const float ang = fl.targetAngle * eased;
+        // Tilt lamp post along impact direction (Euler X/Z tilt)
+        m_allLamps[fl.lampIdx].euler.setX(ang * fl.dirZ);
+        m_allLamps[fl.lampIdx].euler.setZ(-ang * fl.dirX);
+        if (fl.progress >= 1.0f) fl.done = true;
+        changed = true;
+    }
+
+    for (auto &fp : m_flyingProps) {
+        if (fp.done) continue;
+        auto &vec = fp.isUmbrella ? m_allUmbrellas : m_allStalls;
+        if (fp.propIdx < 0 || fp.propIdx >= static_cast<int>(vec.size())) {
+            fp.done = true;
+            continue;
+        }
+        PropInstanceSpec &spec = vec[fp.propIdx];
+        fp.age += clampedDt;
+        fp.vy -= 14.0f * clampedDt;
+        spec.pos.setX(spec.pos.x() + fp.vx * clampedDt);
+        spec.pos.setY(spec.pos.y() + fp.vy * clampedDt);
+        spec.pos.setZ(spec.pos.z() + fp.vz * clampedDt);
+        if (spec.pos.y() < fp.baseY) {
+            spec.pos.setY(fp.baseY);
+            if (fp.vy < -1.0f) {
+                fp.vy = -fp.vy * 0.35f;
+                fp.vx *= 0.68f;
+                fp.vz *= 0.68f;
+            } else {
+                fp.vy = 0.0f;
+                fp.vx *= 0.78f;
+                fp.vz *= 0.78f;
+            }
+        }
+        spec.euler.setX(spec.euler.x() + fp.vrx * clampedDt);
+        spec.euler.setY(spec.euler.y() + fp.vry * clampedDt);
+        spec.euler.setZ(spec.euler.z() + fp.vrz * clampedDt);
+        if (fp.age > 2.2f) {
+            fp.done = true;
+        }
+        changed = true;
+    }
+
+    if (changed) {
+        m_forceUpdate = true;
+    }
 }

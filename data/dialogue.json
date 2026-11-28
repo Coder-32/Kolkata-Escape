@@ -1,0 +1,77 @@
+{
+  "version": 2,
+  "dialogues": {
+    "DLG_PROLOGUE_WALK": {
+      "radio": false,
+      "lines": [
+        {
+          "speaker": "Mira",
+          "text": "Ramesh, the ground's splitting! Get to the car — now!",
+          "duration": 2.6,
+          "radio": false
+        },
+        {
+          "speaker": "Ramesh",
+          "text": "Way ahead of you! Hop in — let's roll out of Gate 3!",
+          "duration": 2.4,
+          "radio": false
+        }
+      ]
+    },
+    "DLG_DUMMY_A": {
+      "radio": true,
+      "lines": [
+        {
+          "speaker": "Control (Radio)",
+          "text": "Ramesh, commuters are trapped at 8B Terminal! Move fast — watch the clock.",
+          "duration": 4.2,
+          "radio": true
+        }
+      ]
+    },
+    "DLG_STEP_M01_ARRIVE": {
+      "radio": true,
+      "lines": [
+        {
+          "speaker": "Mira",
+          "text": "There they are! Pull into the bay and slow down so they can board.",
+          "duration": 3.5,
+          "radio": true
+        }
+      ]
+    },
+    "DLG_DUMMY_B": {
+      "radio": true,
+      "lines": [
+        {
+          "speaker": "Mira",
+          "text": "Everyone's aboard! Head east to Jadavpur Railway Station!",
+          "duration": 4.0,
+          "radio": true
+        }
+      ]
+    },
+    "DLG_STEP_M02_DONE": {
+      "radio": true,
+      "lines": [
+        {
+          "speaker": "Ramesh",
+          "text": "Commuters are clear! Gopal, check what upgrades we can bolt onto this hatch.",
+          "duration": 3.8,
+          "radio": true
+        }
+      ]
+    },
+    "DLG_DUMMY_CUTSCENE": {
+      "radio": false,
+      "lines": [
+        {
+          "speaker": "Control (Radio)",
+          "text": "Framework cutscene camera sweep active. Press Esc to skip.",
+          "duration": 4.0,
+          "radio": false
+        }
+      ]
+    }
+  }
+}

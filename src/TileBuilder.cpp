@@ -34,13 +34,20 @@ public:
         res.key = m_content->key;
 
         const MapData &data = m_loader->mapData();
+        const ElevationSystem &elev = m_loader->elevationSystem();
         const auto &bInfos = m_loader->buildingInfos();
         const auto &nodeDegrees = m_loader->nodeDegrees();
 
         if (!m_content->roadSegments.empty()) {
-            res.roads = GeometryBuilders::buildRoadMesh(data, *m_content);
-            res.footpaths = GeometryBuilders::buildFootpathMesh(data, nodeDegrees, *m_content);
-            res.roadMarkings = GeometryBuilders::buildRoadMarkingMesh(data, *m_content);
+            res.roads = GeometryBuilders::buildRoadMesh(data, elev, *m_content);
+            res.footpaths = GeometryBuilders::buildFootpathMesh(data, elev, nodeDegrees, *m_content);
+            res.roadMarkings = GeometryBuilders::buildRoadMarkingMesh(data, elev, *m_content);
+        }
+        if (!m_content->elevatedSegs.empty()) {
+            GeometryBuilders::FlyoverTileMeshes fm = GeometryBuilders::buildFlyoverMeshes(data, elev, *m_content);
+            res.flyoverRoads = std::move(fm.roadSurface);
+            res.flyoverMarkings = std::move(fm.laneMarkings);
+            res.flyoverStructs = std::move(fm.structures);
         }
         if (!m_content->buildingIndices.empty()) {
             res.buildings = GeometryBuilders::buildBuildingMesh(data, bInfos, *m_content);
@@ -64,9 +71,10 @@ public:
         }
 
         res.triangleCount = res.roads.triangleCount() + res.footpaths.triangleCount() +
-                            res.roadMarkings.triangleCount() + res.buildings.triangleCount() +
-                            res.water.triangleCount() + res.parks.triangleCount() +
-                            res.railways.triangleCount() +
+                            res.roadMarkings.triangleCount() + res.flyoverRoads.triangleCount() +
+                            res.flyoverMarkings.triangleCount() + res.flyoverStructs.triangleCount() +
+                            res.buildings.triangleCount() + res.water.triangleCount() +
+                            res.parks.triangleCount() + res.railways.triangleCount() +
                             static_cast<int>(res.treePoints.size()) * 204;
         res.buildTimeMs = timer.elapsed();
 
@@ -195,6 +203,9 @@ TileEntry::~TileEntry() {
     delete waterGeo;
     delete parkGeo;
     delete railwayGeo;
+    delete flyoverRoadGeo;
+    delete flyoverMarkingGeo;
+    delete flyoverStructGeo;
     delete treeInstancing;
 }
 
@@ -222,6 +233,9 @@ QVariant TileModel::data(const QModelIndex &index, int role) const {
     case WaterGeoRole:       return QVariant::fromValue(static_cast<QQuick3DGeometry *>(e->waterGeo));
     case ParkGeoRole:        return QVariant::fromValue(static_cast<QQuick3DGeometry *>(e->parkGeo));
     case RailwayGeoRole:     return QVariant::fromValue(static_cast<QQuick3DGeometry *>(e->railwayGeo));
+    case FlyoverRoadGeoRole:    return QVariant::fromValue(static_cast<QQuick3DGeometry *>(e->flyoverRoadGeo));
+    case FlyoverMarkingGeoRole: return QVariant::fromValue(static_cast<QQuick3DGeometry *>(e->flyoverMarkingGeo));
+    case FlyoverStructGeoRole:  return QVariant::fromValue(static_cast<QQuick3DGeometry *>(e->flyoverStructGeo));
     case TreeInstancingRole: return QVariant::fromValue(static_cast<QQuick3DInstancing *>(e->treeInstancing));
     case HasRoadsRole:       return e->hasRoads;
     case HasFootpathsRole:   return e->hasFootpaths;
@@ -230,6 +244,9 @@ QVariant TileModel::data(const QModelIndex &index, int role) const {
     case HasWaterRole:       return e->hasWater;
     case HasParksRole:       return e->hasParks;
     case HasRailwaysRole:    return e->hasRailways;
+    case HasFlyoverRoadsRole:    return e->hasFlyoverRoads;
+    case HasFlyoverMarkingsRole: return e->hasFlyoverMarkings;
+    case HasFlyoverStructsRole:  return e->hasFlyoverStructs;
     case HasTreesRole:       return e->hasTrees;
     case TileVisibleRole:    return e->visible;
     case TileCastShadowRole: return e->castShadow;
@@ -245,16 +262,22 @@ QHash<int, QByteArray> TileModel::roleNames() const {
         {BuildingGeoRole,    "buildingGeo"},
         {WaterGeoRole,       "waterGeo"},
         {ParkGeoRole,        "parkGeo"},
-        {RailwayGeoRole,     "railwayGeo"},
-        {TreeInstancingRole, "treeInstancing"},
-        {HasRoadsRole,       "hasRoads"},
-        {HasFootpathsRole,   "hasFootpaths"},
-        {HasMarkingsRole,    "hasMarkings"},
-        {HasBuildingsRole,   "hasBuildings"},
-        {HasWaterRole,       "hasWater"},
-        {HasParksRole,       "hasParks"},
-        {HasRailwaysRole,    "hasRailways"},
-        {HasTreesRole,       "hasTrees"},
+        {RailwayGeoRole,        "railwayGeo"},
+        {FlyoverRoadGeoRole,    "flyoverRoadGeo"},
+        {FlyoverMarkingGeoRole, "flyoverMarkingGeo"},
+        {FlyoverStructGeoRole,  "flyoverStructGeo"},
+        {TreeInstancingRole,    "treeInstancing"},
+        {HasRoadsRole,          "hasRoads"},
+        {HasFootpathsRole,      "hasFootpaths"},
+        {HasMarkingsRole,       "hasMarkings"},
+        {HasBuildingsRole,      "hasBuildings"},
+        {HasWaterRole,          "hasWater"},
+        {HasParksRole,          "hasParks"},
+        {HasRailwaysRole,       "hasRailways"},
+        {HasFlyoverRoadsRole,    "hasFlyoverRoads"},
+        {HasFlyoverMarkingsRole, "hasFlyoverMarkings"},
+        {HasFlyoverStructsRole,  "hasFlyoverStructs"},
+        {HasTreesRole,          "hasTrees"},
         {TileVisibleRole,    "tileVisible"},
         {TileCastShadowRole, "tileCastShadow"}
     };
@@ -265,6 +288,13 @@ void TileModel::addTile(std::unique_ptr<TileEntry> entry) {
     beginInsertRows(QModelIndex(), row, row);
     m_entries.push_back(std::move(entry));
     endInsertRows();
+}
+
+void TileModel::replaceTileAt(int row, std::unique_ptr<TileEntry> entry) {
+    if (row < 0 || row >= static_cast<int>(m_entries.size())) return;
+    m_entries[row] = std::move(entry);
+    const QModelIndex idx = index(row);
+    emit dataChanged(idx, idx);
 }
 
 void TileModel::removeTileAt(int row) {
@@ -316,6 +346,11 @@ TileManager::TileManager(MapLoader *loader, QObject *parent)
     m_treeUnitGeo->setBounds(QVector3D(-8000.0f, -10.0f, -8000.0f),
                              QVector3D(8000.0f, 100.0f, 8000.0f));
     m_treeUnitGeo->update();
+
+    if (m_loader) {
+        connect(&m_loader->elevationSystem(), &ElevationSystem::gapsChanged,
+                this, &TileManager::rebuildTilesForEdges);
+    }
 }
 
 TileManager::~TileManager() {
@@ -451,7 +486,8 @@ void TileManager::onTileBuilt(TileBuildResult result) {
     }
 
     const float dist = distanceToTile(result.key, m_camX, m_camZ);
-    if (dist > kUnloadRadiusMeters || m_tileModel->findRow(result.key) >= 0) {
+    const int existingRow = m_tileModel->findRow(result.key);
+    if (dist > kUnloadRadiusMeters) {
         if (m_initialLoadingDone && m_initialCompleted == m_initialTotal) {
             m_initialCompleted = -1;
             qInfo() << "[TileBuilder] Initial scene ready:" << m_tilesBuiltCount
@@ -511,11 +547,35 @@ void TileManager::onTileBuilt(TileBuildResult result) {
         entry->railwayGeo->setMeshData(result.railways);
         entry->hasRailways = true;
     }
+    if (!result.flyoverRoads.isEmpty()) {
+        entry->flyoverRoadGeo = new TileGeometry();
+        QJSEngine::setObjectOwnership(entry->flyoverRoadGeo, QJSEngine::CppOwnership);
+        entry->flyoverRoadGeo->setMeshData(result.flyoverRoads);
+        entry->hasFlyoverRoads = true;
+    }
+    if (!result.flyoverMarkings.isEmpty()) {
+        entry->flyoverMarkingGeo = new TileGeometry();
+        QJSEngine::setObjectOwnership(entry->flyoverMarkingGeo, QJSEngine::CppOwnership);
+        entry->flyoverMarkingGeo->setMeshData(result.flyoverMarkings);
+        entry->hasFlyoverMarkings = true;
+    }
+    if (!result.flyoverStructs.isEmpty()) {
+        entry->flyoverStructGeo = new TileGeometry();
+        QJSEngine::setObjectOwnership(entry->flyoverStructGeo, QJSEngine::CppOwnership);
+        entry->flyoverStructGeo->setMeshData(result.flyoverStructs);
+        entry->hasFlyoverStructs = true;
+    }
     if (!result.treePoints.empty()) {
         entry->treeInstancing = new TreeInstancing();
         QJSEngine::setObjectOwnership(entry->treeInstancing, QJSEngine::CppOwnership);
         entry->treeInstancing->setTrees(result.treePoints);
         entry->hasTrees = true;
+    }
+
+    if (existingRow >= 0) {
+        m_tileModel->replaceTileAt(existingRow, std::move(entry));
+        refreshStatsAndVisibility();
+        return;
     }
 
     m_tilesBuiltCount++;
@@ -552,4 +612,25 @@ void TileManager::refreshStatsAndVisibility() {
     m_totalTriangles = tris;
     m_visibleTreeCount = trees;
     emit statsChanged();
+}
+
+void TileManager::rebuildTilesForEdges(const std::vector<int> &affectedEdges) {
+    if (!m_loader || affectedEdges.empty()) return;
+    for (int row = 0; row < m_tileModel->count(); ++row) {
+        const TileEntry *e = m_tileModel->entryAt(row);
+        if (!e) continue;
+        const TileContent *tc = m_loader->tileContent(e->key);
+        if (!tc || tc->elevatedSegs.empty()) continue;
+        bool touches = false;
+        for (const auto &seg : tc->elevatedSegs) {
+            if (std::find(affectedEdges.begin(), affectedEdges.end(), seg.first) != affectedEdges.end()) {
+                touches = true;
+                break;
+            }
+        }
+        if (touches && !m_inFlight.contains(e->key)) {
+            m_inFlight.insert(e->key);
+            QThreadPool::globalInstance()->start(new TileWorker(this, m_loader, tc));
+        }
+    }
 }

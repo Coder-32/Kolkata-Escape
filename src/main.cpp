@@ -1,17 +1,38 @@
 #include "CampusBuilder.h"
 #include "CarModelGeometry.h"
+#include "CheckpointSystem.h"
+#include "CinematicPlayer.h"
 #include "CollisionDebugGeometry.h"
+#include "CrashFXSystem.h"
+#include "CutsceneSystem.h"
+#include "DialogueSystem.h"
+#include "EventScheduler.h"
 #include "FacadeAtlas.h"
+#include "GameManager.h"
+#include "IncidentPlayer.h"
+#include "InputRouter.h"
+#include "LandmarkAudit.h"
 #include "LandmarkBuilder.h"
 #include "MapLoader.h"
+#include "MarkerVisibility.h"
+#include "Minimap.h"
+#include "MissionSystem.h"
+#include "StorySlidePlayer.h"
 #include "StreetFurniture.h"
 #include "TextureGenerator.h"
 #include "TileBuilder.h"
 #include "TrafficSystem.h"
 #include "VehicleController.h"
+#include "VfxSystem.h"
+#include "AlienFleet.h"
+#include "RailwaySystem.h"
+#include "InvasionDirector.h"
+#include "DamageStateSystem.h"
+#include "Act0System.h"
 
 #include <QDebug>
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuick3D>
@@ -61,30 +82,175 @@ int main(int argc, char *argv[]) {
     CampusBuilder campusBuilder;
     campusBuilder.build(loader);
 
+    loader.landmarkAudit().buildVisuals(loader.mapData());
+
     StreetFurniture streetFurniture(&loader);
     streetFurniture.initialize();
 
     TrafficSystem trafficSystem(&loader);
     trafficSystem.initialize();
 
+    MissionSystem missionSystem;
+    missionSystem.initialize(loader.mapData(), loader.elevationSystem());
+
+    Minimap minimap;
+    minimap.initialize(loader.mapData(), loader.elevationSystem(), &loader.landmarkAudit(), &missionSystem, &trafficSystem);
+
     CarModel carModel;
+    CrashFXSystem crashFx;
+    crashFx.initialize();
     VehicleController vehicleCtrl;
-    vehicleCtrl.initialize(&loader, &streetFurniture, &trafficSystem);
+    vehicleCtrl.initialize(&loader, &streetFurniture, &trafficSystem, &crashFx);
+
+    CheckpointSystem checkpointSystem;
+    DialogueSystem dialogueSystem;
+    dialogueSystem.loadJson(QStringLiteral(KOLKATA_DATA_DIR "/dialogue.json"));
+    CutsceneSystem cutsceneSystem;
+    cutsceneSystem.initialize(&dialogueSystem);
+    cutsceneSystem.loadJson(QStringLiteral(KOLKATA_DATA_DIR "/cutscenes.json"));
+    EventScheduler eventScheduler;
+    eventScheduler.initialize(&dialogueSystem, &missionSystem);
+    eventScheduler.loadJson(QStringLiteral(KOLKATA_DATA_DIR "/event_beats.json"));
+
+    GameManager gameManager;
+    gameManager.initialize(&vehicleCtrl, &missionSystem, &checkpointSystem,
+                           &dialogueSystem, &cutsceneSystem, &eventScheduler, &minimap);
+    VfxSystem vfxSystem;
+    vfxSystem.initialize(&vehicleCtrl, &missionSystem);
+    AlienFleet alienFleet;
+    alienFleet.initialize(&vfxSystem, &gameManager);
+    eventScheduler.setVfxSystem(&vfxSystem);
+
+    RailwaySystem railwaySystem(&loader);
+    railwaySystem.initialize(&vehicleCtrl, &vfxSystem);
+    trafficSystem.setRailwaySystem(&railwaySystem);
+
+    InvasionDirector invasionDirector;
+    invasionDirector.initialize(&gameManager, &missionSystem, &vfxSystem,
+                                &alienFleet, &dialogueSystem, &cutsceneSystem, &trafficSystem);
+    invasionDirector.loadJson(QStringLiteral(KOLKATA_DATA_DIR "/invasion.json"));
+
+    DamageStateSystem damageState(&loader);
+    damageState.initialize(&gameManager, &missionSystem, &vfxSystem);
+
+    Act0System act0System;
+    act0System.initialize(&gameManager, &vehicleCtrl, &minimap, &missionSystem,
+                          &dialogueSystem, &checkpointSystem, &vfxSystem,
+                          &alienFleet, &invasionDirector);
+    act0System.loadJson(QStringLiteral(KOLKATA_DATA_DIR "/act0.json"));
+    gameManager.setDamageAndAct0(&damageState, &act0System);
+    InputRouter inputRouter;
+    inputRouter.initialize(&gameManager);
+    MarkerVisibility markerVisibility;
+    markerVisibility.initialize(&gameManager, &missionSystem);
+    CinematicPlayer cinematicPlayer;
+    cinematicPlayer.initialize();
+    cinematicPlayer.loadJson(QStringLiteral(KOLKATA_DATA_DIR "/intro_cinematic.json"));
+
+    StorySlidePlayer slidePlayer;
+    const QString slidesJsonPath = QFileInfo::exists(QStringLiteral("assets/story_intro/slides.json"))
+                                       ? QStringLiteral("assets/story_intro/slides.json")
+                                       : QStringLiteral(KOLKATA_DATA_DIR "/../assets/story_intro/slides.json");
+    slidePlayer.loadJson(slidesJsonPath);
+
+    IncidentPlayer incidentPlayer;
+    incidentPlayer.initialize();
+    incidentPlayer.loadTimeline(QStringLiteral(KOLKATA_DATA_DIR "/incident_timeline.json"));
+    incidentPlayer.validateCache();
+
+    bool pendingForceRebake = false;
+    QObject::connect(&gameManager, &GameManager::newIntroRequested, &gameManager, [&](bool forceRebake) {
+        pendingForceRebake = forceRebake;
+        incidentPlayer.stop();
+        slidePlayer.start(gameManager.reduceMotion());
+    });
+    QObject::connect(&slidePlayer, &StorySlidePlayer::slidesFinished, &gameManager, [&]() {
+        // Always enter IntroBaking loading screen cleanly (quick ring-buffer cache warmup if cached, or full 600m prewarm+bake)
+        gameManager.setIntroPhase(GameManager::IntroBaking);
+        incidentPlayer.startSequence(pendingForceRebake, gameManager.reduceMotion());
+        pendingForceRebake = false;
+    });
+    QObject::connect(&incidentPlayer, &IncidentPlayer::modeChanged, &gameManager, [&]() {
+        if (gameManager.state() == GameManager::StoryIntro &&
+            (incidentPlayer.mode() == IncidentPlayer::ModePlayingBaked ||
+             incidentPlayer.mode() == IncidentPlayer::ModePlayingLive)) {
+            gameManager.setIntroPhase(GameManager::IntroIncident);
+        }
+    });
+    QObject::connect(&incidentPlayer, &IncidentPlayer::incidentFinished, &gameManager, [&gameManager]() {
+        if (gameManager.state() == GameManager::StoryIntro) {
+            gameManager.setIntroPhase(GameManager::IntroBriefing);
+        }
+    });
+    QObject::connect(&gameManager, &GameManager::stateChanged, &gameManager, [&]() {
+        if (gameManager.state() == GameManager::Playing && gameManager.storyActive()) {
+            vfxSystem.setVeilGameplayEnabled(true);
+        }
+        if (gameManager.state() != GameManager::StoryIntro) {
+            slidePlayer.stop();
+            incidentPlayer.stop();
+        }
+    });
+    QObject::connect(&cinematicPlayer, &CinematicPlayer::cinematicFinished, &gameManager, [&gameManager]() {
+        gameManager.setIntroPhase(GameManager::IntroBriefing);
+    });
+    QObject::connect(&gameManager, &GameManager::sandboxResetRequested, &gameManager, [&]() {
+        vfxSystem.clearAll();
+        vfxSystem.setVeilGameplayEnabled(false);
+        alienFleet.clearAll();
+        crashFx.clearAll();
+        invasionDirector.setDebugEnableInExplore(false);
+        invasionDirector.setManualIntensity(-1);
+        railwaySystem.blockTracks(false);
+        railwaySystem.panic(false);
+        railwaySystem.setStationDamaged(0.0f);
+        if (railwaySystem.activeTrainCount() == 0) {
+            railwaySystem.spawnTrainNow(0, false);
+            railwaySystem.spawnTrainNow(1, false);
+        }
+    });
+
+    QObject::connect(&missionSystem, &MissionSystem::missionChanged, &gameManager, &GameManager::autosaveCheckpoint);
+
     vehicleCtrl.runDebugCollisionTest();
     vehicleCtrl.runCameraTest(20.0f);
     vehicleCtrl.runCockpitCameraTest();
+    vehicleCtrl.runElevationFlyoverTest();
+    vehicleCtrl.repairVehicle();
     vehicleCtrl.resetToRoad();
 
     QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("incident"), new IncidentImageProvider(&incidentPlayer));
     engine.rootContext()->setContextProperty("textureGen", &textureGen);
     engine.rootContext()->setContextProperty("facadeAtlas", &facadeAtlas);
     engine.rootContext()->setContextProperty("tileManager", &tileManager);
+    engine.rootContext()->setContextProperty("elevationSystem", &loader.elevationSystem());
     engine.rootContext()->setContextProperty("landmarkBuilder", &landmarkBuilder);
+    engine.rootContext()->setContextProperty("landmarkAudit", &loader.landmarkAudit());
     engine.rootContext()->setContextProperty("campusBuilder", &campusBuilder);
     engine.rootContext()->setContextProperty("streetFurniture", &streetFurniture);
     engine.rootContext()->setContextProperty("trafficSystem", &trafficSystem);
+    engine.rootContext()->setContextProperty("missionSystem", &missionSystem);
+    engine.rootContext()->setContextProperty("checkpointSystem", &checkpointSystem);
+    engine.rootContext()->setContextProperty("dialogueSystem", &dialogueSystem);
+    engine.rootContext()->setContextProperty("cutsceneSystem", &cutsceneSystem);
+    engine.rootContext()->setContextProperty("eventScheduler", &eventScheduler);
+    engine.rootContext()->setContextProperty("minimap", &minimap);
     engine.rootContext()->setContextProperty("carModel", &carModel);
+    engine.rootContext()->setContextProperty("crashFx", &crashFx);
+    engine.rootContext()->setContextProperty("gameManager", &gameManager);
+    engine.rootContext()->setContextProperty("inputRouter", &inputRouter);
+    engine.rootContext()->setContextProperty("markerVisibility", &markerVisibility);
+    engine.rootContext()->setContextProperty("cinematicPlayer", &cinematicPlayer);
+    engine.rootContext()->setContextProperty("slidePlayer", &slidePlayer);
+    engine.rootContext()->setContextProperty("incidentPlayer", &incidentPlayer);
     engine.rootContext()->setContextProperty("vehicleCtrl", &vehicleCtrl);
+    engine.rootContext()->setContextProperty("vfxSystem", &vfxSystem);
+    engine.rootContext()->setContextProperty("alienFleet", &alienFleet);
+    engine.rootContext()->setContextProperty("railwaySystem", &railwaySystem);
+    engine.rootContext()->setContextProperty("invasionDirector", &invasionDirector);
+    engine.rootContext()->setContextProperty("damageState", &damageState);
+    engine.rootContext()->setContextProperty("act0System", &act0System);
 
     QObject::connect(
         &engine,
@@ -94,6 +260,47 @@ int main(int argc, char *argv[]) {
         Qt::QueuedConnection);
 
     engine.loadFromModule("KolkataEscape", "Scene");
+
+    if (!engine.rootObjects().isEmpty()) {
+        if (QQuickWindow *win = qobject_cast<QQuickWindow*>(engine.rootObjects().first())) {
+            incidentPlayer.setTargetWindow(win);
+            if (QQuickItem *v3d = win->findChild<QQuickItem*>(QStringLiteral("view3dItem"))) {
+                incidentPlayer.setView3DItem(v3d);
+            }
+        }
+    }
+
+    if (app.arguments().contains("--test-station-part-a")) {
+        QTimer::singleShot(4500, [&]() {
+            QList<QObject*> roots = engine.rootObjects();
+            if (!roots.isEmpty()) {
+                QObject *rootObj = roots.first();
+                QQuickWindow *win = qobject_cast<QQuickWindow*>(rootObj);
+                if (win) {
+                    gameManager.startExploreMap(QStringLiteral("jadavpur_station"));
+                    rootObj->setProperty("drivingMode", false);
+                    // Spot over Jadavpur Station platforms, shops, forecourt & EMU train
+                    const QVector3D sp = railwaySystem.stationPlatformSpot();
+                    rootObj->setProperty("camPos", sp);
+                    // View3D camera looks along -Z, so yaw = stationYawDeg + 180 looks along +stationFwd
+                    rootObj->setProperty("yaw", railwaySystem.stationYawDeg() - 164.0f);
+                    rootObj->setProperty("pitch", -15.0f);
+                    rootObj->setProperty("showStationSchedule", true);
+                    railwaySystem.spawnTrainNow(0, false);
+                    railwaySystem.spawnTrainNow(1, false);
+                    railwaySystem.toggleCrossingTest();
+                    QTimer::singleShot(2500, [win]() {
+                        QImage img = win->grabWindow();
+                        img.save("station_part_a_capture.png");
+                        qInfo() << "[StationPartA] Saved screenshot to station_part_a_capture.png size:" << img.size();
+                        QCoreApplication::exit(0);
+                    });
+                    return;
+                }
+            }
+            QCoreApplication::exit(1);
+        });
+    }
 
     if (app.arguments().contains("--test-cockpit-screenshot")) {
         QTimer::singleShot(2500, [&]() {
@@ -113,6 +320,775 @@ int main(int argc, char *argv[]) {
             }
             QCoreApplication::exit(1);
         });
+    }
+
+    if (app.arguments().contains("--test-landmark-audit")) {
+        QTimer::singleShot(6500, [&]() {
+            QList<QObject*> roots = engine.rootObjects();
+            if (roots.isEmpty()) {
+                QCoreApplication::exit(1);
+                return;
+            }
+            QObject *rootObj = roots.first();
+            QQuickWindow *win = qobject_cast<QQuickWindow*>(rootObj);
+            auto &audit = loader.landmarkAudit();
+            const int count = audit.galleryCount();
+            int kpcIdx = -1;
+            for (int i = 0; i < count; ++i) {
+                const QVariantMap info = audit.currentGalleryInfo();
+                qInfo() << "[GalleryCheck]" << (i + 1) << "/" << count
+                        << info.value("id").toString()
+                        << "status:" << info.value("status").toString()
+                        << "cam:(" << info.value("camX").toFloat() << info.value("camY").toFloat() << info.value("camZ").toFloat() << ")"
+                        << "road:" << info.value("roadName").toString() << info.value("roadDistM").toFloat() << "m";
+                if (info.value("id").toString() == QLatin1String("kpc_hospital")) {
+                    kpcIdx = i;
+                }
+                audit.nextGalleryLocation();
+            }
+            if (kpcIdx >= 0) {
+                while (audit.galleryIndex() != kpcIdx) {
+                    audit.nextGalleryLocation();
+                }
+            }
+            rootObj->setProperty("galleryMode", true);
+            QMetaObject::invokeMethod(rootObj, "activateGalleryView");
+            QTimer::singleShot(2500, [rootObj, win, &audit, &app]() {
+                if (win) {
+                    const QString outPath = app.arguments().size() > 2 && !app.arguments().at(2).startsWith("--")
+                                                ? app.arguments().at(2)
+                                                : QStringLiteral("kpc_gallery_capture.png");
+                    QImage img = win->grabWindow();
+                    img.save(outPath);
+                    qInfo() << "[GalleryCheck] Saved KPC gallery screenshot to" << outPath << "size:" << img.size()
+                            << "tris:" << audit.triangleCount() << "zones:" << audit.pickupZones().size();
+                }
+                rootObj->setProperty("galleryMode", false);
+                rootObj->setProperty("drivingMode", true);
+                QTimer::singleShot(2500, []() {
+                    QCoreApplication::exit(0);
+                });
+            });
+        });
+    }
+
+    if (app.arguments().contains("--test-mission-map")) {
+        QTimer::singleShot(7000, [&]() {
+            const int total = missionSystem.missionCount();
+            for (int i = 0; i < total; ++i) {
+                qInfo() << "[MissionSkipCheck]" << missionSystem.distanceDebugLine();
+                missionSystem.skipCurrentMission();
+            }
+            missionSystem.restartCampaign();
+            QTimer::singleShot(2000, []() {
+                QCoreApplication::exit(0);
+            });
+        });
+    }
+
+    if (app.arguments().contains("--test-pickup-polish")) {
+        // Wait 10.5s so tiles & steady Driving Mode 60+ FPS print cleanly BEFORE grabWindow()
+        QTimer::singleShot(10500, [&]() {
+            QList<QObject*> roots = engine.rootObjects();
+            QQuickWindow *win = !roots.isEmpty() ? qobject_cast<QQuickWindow*>(roots.first()) : nullptr;
+            missionSystem.restartCampaign();
+            const float tx = missionSystem.targetEastM();
+            const float tz = -missionSystem.targetNorthM();
+            for (int i = 0; i < 8; ++i) {
+                missionSystem.update(tx, 0.0f, tz, 32.0f, 0.25f);
+            }
+            const QString afterFast = missionSystem.missionId();
+            for (int i = 0; i < 8; ++i) {
+                missionSystem.update(tx, 0.0f, tz, 12.0f, 0.25f);
+            }
+            const QString afterSlow = missionSystem.missionId();
+            const float tx2 = missionSystem.targetEastM();
+            const float tz2 = -missionSystem.targetNorthM();
+            missionSystem.setOnFootMode(true);
+            for (int i = 0; i < 8; ++i) {
+                missionSystem.update(tx2 + 6.0f, 0.0f, tz2, 0.0f, 0.25f);
+            }
+            const QString afterFootFar = missionSystem.missionId();
+            for (int i = 0; i < 8; ++i) {
+                missionSystem.update(tx2 + 2.0f, 0.0f, tz2, 0.0f, 0.25f);
+            }
+            const QString afterFootNear = missionSystem.missionId();
+            missionSystem.setOnFootMode(false);
+            missionSystem.restartCampaign();
+            qInfo() << "[PickupTriggerTest] fast(32kmh):" << afterFast
+                    << "| slow(<20kmh,1.5s):" << afterSlow
+                    << "| onFoot(6m):" << afterFootFar
+                    << "| onFoot(2m,1.5s):" << afterFootNear
+                    << "| markers:" << missionSystem.minimapMarkers().size();
+            if (win && app.arguments().size() > 2 && !app.arguments().at(2).startsWith("--")) {
+                // Aim camera South-East down Raja S.C. Mullick Rd so the active Gold disc + 80m beam + GPS are visible
+                if (roots.first()->property("drivingMode").toBool()) {
+                    roots.first()->setProperty("drivingMode", false);
+                }
+                roots.first()->setProperty("camPos", QVector3D(-105.0f, 18.0f, -65.0f));
+                roots.first()->setProperty("yaw", 164.0f);
+                roots.first()->setProperty("pitch", -8.0f);
+                missionSystem.updateCameraDistance(-105.0f, 18.0f, -65.0f);
+                QTimer::singleShot(350, [win, &app]() {
+                    win->grabWindow().save(app.arguments().at(2));
+                    qInfo() << "[PickupVisualCheck] Saved screenshot to" << app.arguments().at(2);
+                    QCoreApplication::exit(0);
+                });
+            } else {
+                QCoreApplication::exit(0);
+            }
+        });
+    }
+
+    if (app.arguments().contains("--test-minimap-gps")) {
+        // Warm up 13.5 s in Driving Mode to record steady FPS after 42-tile startup, then exercise suite
+        QTimer::singleShot(13500, [&]() {
+            QList<QObject*> roots = engine.rootObjects();
+            QQuickWindow *win = !roots.isEmpty() ? qobject_cast<QQuickWindow*>(roots.first()) : nullptr;
+
+            // 1. Check cache files (4 zooms) & destinations
+            qInfo() << "[MinimapTest] BaseMaps:" << minimap.currentBaseMapUrl()
+                    << "| Destinations:" << minimap.destinations().size();
+
+            // 2. Route to KPC Medical College from JU Gate 3
+            minimap.setDestinationById(QStringLiteral("kpc_hospital"));
+            minimap.update(vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), vehicleCtrl.yawDeg(), 35.0f, 0.1f);
+            const QVariantMap kpcSummary = minimap.routeDebugSummary();
+            qInfo() << "[MinimapTest] KPC Route:" << kpcSummary;
+
+            // 3. Longer route crossing flyover ramps (Dhakuria Flyover North)
+            minimap.setDestinationById(QStringLiteral("dhakuria_flyover_north"));
+            minimap.update(vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), vehicleCtrl.yawDeg(), 45.0f, 0.1f);
+            qInfo() << "[MinimapTest] Flyover Route:" << minimap.routeDebugSummary();
+
+            // 4. Test wrong-turn > 25m auto-reroute & blocked-edge reroute (back to KPC)
+            minimap.setDestinationById(QStringLiteral("kpc_hospital"));
+            minimap.update(vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), vehicleCtrl.yawDeg(), 40.0f, 0.1f);
+            const int blockEdge = minimap.edgeOnActiveRoute();
+            // Advance dt > 1.0s cooldown and move > 25m off-route onto another street
+            minimap.update(vehicleCtrl.posX() + 55.0f, vehicleCtrl.posY(), vehicleCtrl.posZ(), vehicleCtrl.yawDeg(), 40.0f, 1.2f);
+            const bool reroutedOffRoute = minimap.isRerouting();
+            if (blockEdge >= 0) {
+                minimap.setBlockedEdges(QVariantList{blockEdge});
+            }
+            const bool reroutedBlocked = minimap.isRerouting();
+
+            // 5. Overlay API checks
+            minimap.addMarker(QStringLiteral("test_hosp"), QStringLiteral("hospital"), 184.4f, -307.3f, QStringLiteral("KPC Triage"));
+            minimap.setDangerZones(QVariantList{QVariantMap{{"id", "dz1"}, {"east_m", -90.0f}, {"north_m", 60.0f}, {"radius_m", 45.0f}}});
+            minimap.setEnemyBlips(QVariantList{QVariantMap{{"id", "drone1"}, {"east_m", -70.0f}, {"north_m", 20.0f}}});
+            minimap.removeMarker(QStringLiteral("test_hosp"));
+
+            // Restore clean live car pose & route ahead (Dhakuria Flyover North) so 3D chevrons lead ahead of car
+            minimap.setBlockedEdges(QVariantList{});
+            minimap.update(vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), vehicleCtrl.yawDeg(), 0.0f, 1.2f);
+            minimap.setDestinationById(QStringLiteral("dhakuria_flyover_north"));
+            minimap.update(vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), vehicleCtrl.yawDeg(), 0.0f, 0.1f);
+
+            // Check live steering & telemetry updates (simulate W+D right turn & W+A left turn)
+            minimap.cancelRoute();
+            minimap.update(vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), vehicleCtrl.yawDeg(), 0.0f, 0.2f);
+            const QString idleStreet = minimap.currentStreetName();
+            minimap.setDestinationById(QStringLiteral("dhakuria_flyover_north"));
+            minimap.update(vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), 28.0f, 44.0f, 0.2f);
+            const QString turnRightCompass = minimap.compassCardinal();
+            const float liveSpd = minimap.liveSpeedKmh();
+            minimap.update(vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), -35.0f, 38.0f, 0.2f);
+            const QString turnLeftCompass = minimap.compassCardinal();
+            minimap.update(vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), vehicleCtrl.yawDeg(), 0.0f, 0.2f);
+
+            // Toggle zoom / orientation checks (North-Up default -> Heading-Up -> back to North-Up)
+            const bool defaultNorthUp = !minimap.headingUp();
+            minimap.toggleOrientation(); // -> Heading-Up
+            const bool headingUpOk = minimap.headingUp();
+            minimap.toggleOrientation(); // -> back to North-Up so rotating arrow is active
+            minimap.zoomIn();
+            const int zoomedIn = minimap.zoomLevel();
+            minimap.zoomOut();
+
+            // Simulate actual car driving forward + turning LEFT onto open Raja S.C. Mullick Road so we visually verify car arrow rotates & moves cleanly!
+            vehicleCtrl.setThrottleInput(true);
+            for (int step = 0; step < 55; ++step) {
+                vehicleCtrl.update(1.0f / 60.0f, false);
+            }
+            vehicleCtrl.setSteerLeftInput(true);
+            for (int step = 0; step < 35; ++step) {
+                vehicleCtrl.update(1.0f / 60.0f, false);
+            }
+            vehicleCtrl.resetInputs();
+            minimap.update(vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), vehicleCtrl.yawDeg(), vehicleCtrl.speedKmh(), 0.1f);
+
+            qInfo() << "[MinimapTest] offRouteReroute:" << reroutedOffRoute
+                    << "| blockedEdgeReroute:" << reroutedBlocked
+                    << "| defaultNorthUp:" << defaultNorthUp
+                    << "| headingUpToggle:" << headingUpOk
+                    << "| zoomIn:" << zoomedIn
+                    << "| chevronsTris:" << minimap.chevronTriangleCount()
+                    << "| idleStreet:" << idleStreet
+                    << "| liveVehicles:" << minimap.liveVehicles().size()
+                    << "| liveTelemetry:(44kmh," << turnRightCompass << "/" << turnLeftCompass << "->" << liveSpd << ")"
+                    << "| drivenPose:(" << vehicleCtrl.posX() << "," << -vehicleCtrl.posZ() << "yaw=" << vehicleCtrl.yawDeg() << "deg)";
+
+            QObject *rootObj = !roots.isEmpty() ? roots.first() : nullptr;
+            if (win) {
+                const QString outDir = (app.arguments().size() > 2 && !app.arguments().at(2).startsWith("--"))
+                                           ? app.arguments().at(2)
+                                           : QStringLiteral("minimap_test");
+                QTimer::singleShot(300, [win, outDir, &vehicleCtrl, rootObj]() {
+                    win->grabWindow().save(outDir + QStringLiteral("_driving.png"));
+                    qInfo() << "[MinimapTest] Saved driving screenshot to" << (outDir + QStringLiteral("_driving.png"));
+                    // Switch to First-Person Cockpit View to verify dashboard infotainment GPS display
+                    vehicleCtrl.setCameraMode(1);
+                    QTimer::singleShot(350, [win, outDir, rootObj]() {
+                        win->grabWindow().save(outDir + QStringLiteral("_cockpit.png"));
+                        qInfo() << "[MinimapTest] Saved cockpit screenshot to" << (outDir + QStringLiteral("_cockpit.png"));
+                        // Open expanded 5 km full map (Tab) and capture to verify live position & direction arrow
+                        if (rootObj) {
+                            rootObj->setProperty("showFullMap", true);
+                        }
+                        QTimer::singleShot(250, [win, outDir]() {
+                            win->grabWindow().save(outDir + QStringLiteral("_fullmap.png"));
+                            qInfo() << "[MinimapTest] Saved fullmap screenshot to" << (outDir + QStringLiteral("_fullmap.png"));
+                            QCoreApplication::exit(0);
+                        });
+                    });
+                });
+            } else {
+                QCoreApplication::exit(0);
+            }
+        });
+    }
+
+    if (app.arguments().contains("--test-crash-realism")) {
+        QTimer::singleShot(10500, [&]() {
+            QList<QObject*> roots = engine.rootObjects();
+            QQuickWindow *win = !roots.isEmpty() ? qobject_cast<QQuickWindow*>(roots.first()) : nullptr;
+
+            // 1. Resting / low-speed (< 12 km/h) contact must cause ZERO damage
+            vehicleCtrl.repairVehicle();
+            vehicleCtrl.resetToRoad();
+            vehicleCtrl.setDamageDifficultyScale(1.0f);
+            // Low-speed nudge ~8 km/h toward JU boundary wall
+            vehicleCtrl.setThrottleInput(true);
+            for (int i = 0; i < 16; ++i) vehicleCtrl.update(1.0f / 60.0f, false);
+            vehicleCtrl.resetInputs();
+            const float hpAfterLowSpeed = vehicleCtrl.health();
+
+            // 2. 70 km/h Lamp Post impact -> bends & falls + sparks
+            bool lampFallTested = false;
+            if (!streetFurniture.allLamps().empty()) {
+                const auto &lamp = streetFurniture.allLamps().front();
+                lampFallTested = streetFurniture.hitLampPost(lamp.pos.x(), lamp.pos.z(), 72.0f, 0.0f, -1.0f);
+                streetFurniture.tick(0.60f);
+                crashFx.emitLampHit(lamp.pos.x(), lamp.pos.y(), lamp.pos.z(), 0.72f, true);
+            }
+
+            // 3. 60 km/h Side hit into a tree -> sideways dent + leaves/bark
+            vehicleCtrl.repairVehicle();
+            vehicleCtrl.resetToRoad();
+            if (!streetFurniture.allStreetTrees().empty()) {
+                const QPointF &tp = streetFurniture.allStreetTrees().front();
+                crashFx.emitTreeHit(static_cast<float>(tp.x()), 0.0f, static_cast<float>(-tp.y()), 0.6f);
+            }
+
+            // 4. ~120 km/h Head-on into campus boundary wall / building (TURBO run-up along Raja S.C. Mullick Rd)
+            vehicleCtrl.repairVehicle();
+            vehicleCtrl.resetToRoad();
+            vehicleCtrl.setDamageDifficultyScale(1.0f);
+            // Drive in TURBO straight to build ~120 km/h, then turn right into JU Campus Boundary Wall
+            vehicleCtrl.cycleDriveMode(); // Sport
+            vehicleCtrl.cycleDriveMode(); // Turbo
+            vehicleCtrl.setThrottleInput(true);
+            for (int i = 0; i < 120; ++i) vehicleCtrl.update(1.0f / 60.0f, false);
+            vehicleCtrl.setSteerRightInput(true);
+            for (int i = 0; i < 32; ++i) vehicleCtrl.update(1.0f / 60.0f, false);
+            vehicleCtrl.setSteerRightInput(false);
+            for (int i = 0; i < 95; ++i) vehicleCtrl.update(1.0f / 60.0f, false);
+            vehicleCtrl.resetInputs();
+
+            const float hpAfterCrash = vehicleCtrl.health();
+            const float frontDmg = vehicleCtrl.frontDamage();
+            const float crackLvl = vehicleCtrl.crackLevel();
+            const float bonnetPop = vehicleCtrl.bonnetPopDeg();
+            const int particles = crashFx.activeParticleCount();
+
+            qInfo() << "[CrashTest] lowSpeedHP:" << hpAfterLowSpeed
+                    << "| lampFallTested:" << lampFallTested
+                    << "| afterHighSpeedHP:" << hpAfterCrash
+                    << "| frontDmg:" << frontDmg
+                    << "| crackLevel:" << crackLvl
+                    << "| bonnetPopDeg:" << bonnetPop
+                    << "| particles:" << particles;
+
+            const QString outDir = (app.arguments().size() > 2 && !app.arguments().at(2).startsWith("--"))
+                                       ? app.arguments().at(2)
+                                       : QStringLiteral("crash_test");
+            if (win) {
+                QTimer::singleShot(80, [win, outDir, &vehicleCtrl]() {
+                    win->grabWindow().save(outDir + QStringLiteral("_chase.png"));
+                    qInfo() << "[CrashTest] Saved chase screenshot to" << (outDir + QStringLiteral("_chase.png"));
+                    vehicleCtrl.setCameraMode(1); // Cockpit view
+                    QTimer::singleShot(250, [win, outDir, &vehicleCtrl]() {
+                        win->grabWindow().save(outDir + QStringLiteral("_cockpit.png"));
+                        qInfo() << "[CrashTest] Saved cockpit screenshot to" << (outDir + QStringLiteral("_cockpit.png"));
+                        // Test Sandbox R Repair
+                        vehicleCtrl.repairVehicle();
+                        qInfo() << "[CrashTest] afterRepairHP:" << vehicleCtrl.health()
+                                << "frontDmg:" << vehicleCtrl.frontDamage()
+                                << "crackLevel:" << vehicleCtrl.crackLevel();
+                        QCoreApplication::exit(0);
+                    });
+                });
+            } else {
+                QCoreApplication::exit(0);
+            }
+        });
+    }
+
+    if (app.arguments().contains("--test-main-menu-flow")) {
+        QTimer::singleShot(9500, [&]() {
+            QList<QObject*> roots = engine.rootObjects();
+            QQuickWindow *win = !roots.isEmpty() ? qobject_cast<QQuickWindow*>(roots.first()) : nullptr;
+            const QString outDir = (app.arguments().size() > 2 && !app.arguments().at(2).startsWith("--"))
+                                       ? app.arguments().at(2)
+                                       : QStringLiteral("menu_test");
+
+            const bool startsInMainMenu = (gameManager.state() == GameManager::MainMenu);
+            cinematicPlayer.printShotSchedule();
+            if (win) {
+                win->grabWindow().save(outDir + QStringLiteral("_mainmenu.png"));
+                qInfo() << "[MenuTest] Saved MainMenu screenshot to" << (outDir + QStringLiteral("_mainmenu.png"));
+            }
+
+            // Story Mode -> New Game (Slot 1, Normal) -> Loading -> Cinematic
+            gameManager.startNewGame(1, GameManager::Normal);
+            QTimer::singleShot(2400, [win, outDir, &gameManager, &slidePlayer, &incidentPlayer, startsInMainMenu]() {
+                if (win) {
+                    win->grabWindow().save(outDir + QStringLiteral("_cinematic.png"));
+                    qInfo() << "[MenuTest] Saved Cinematic screenshot to" << (outDir + QStringLiteral("_cinematic.png"));
+                }
+                const bool inCinematic = (gameManager.state() == GameManager::StoryIntro);
+
+                // Simulate holding Esc for 1.0 s to skip slides/cinematic -> Briefing
+                slidePlayer.updateSkipHold(true, 1.1f);
+                incidentPlayer.updateSkipHold(true, 1.1f);
+                const bool inBriefing = (gameManager.state() == GameManager::StoryIntro && gameManager.introPhase() == GameManager::IntroBriefing);
+
+                QTimer::singleShot(500, [win, outDir, &gameManager, startsInMainMenu, inCinematic, inBriefing]() {
+                    if (win) {
+                        win->grabWindow().save(outDir + QStringLiteral("_briefing.png"));
+                        qInfo() << "[MenuTest] Saved Briefing screenshot to" << (outDir + QStringLiteral("_briefing.png"));
+                    }
+                    // Begin -> Playing -> Save -> Back to Main Menu -> Continue -> Explore Map
+                    gameManager.finishBriefingAndStartPrologue();
+                    const bool inPlaying = (gameManager.state() == GameManager::Playing);
+                    const bool saved = gameManager.saveCurrentSlot();
+                    gameManager.returnToMainMenu();
+                    const bool backToMenu = (gameManager.state() == GameManager::MainMenu);
+                    const bool continued = gameManager.continueSlot(1);
+                    gameManager.startExploreMap(QStringLiteral("ju_gate"));
+                    const bool inExplore = (gameManager.state() == GameManager::ExploreMap);
+                    gameManager.returnToMainMenu();
+
+                    qInfo() << "[MenuTest] startsInMainMenu:" << startsInMainMenu
+                            << "| inCinematic:" << inCinematic
+                            << "| skipToBriefing:" << inBriefing
+                            << "| beginToPlaying:" << inPlaying
+                            << "| saved:" << saved
+                            << "| backToMenu:" << backToMenu
+                            << "| continued:" << continued
+                            << "| inExplore:" << inExplore
+                            << "| hasAnySave:" << gameManager.hasAnySave();
+                    QCoreApplication::exit(0);
+                });
+            });
+        });
+    }
+
+    if (app.arguments().contains("--test-repair-after-menu")) {
+        QTimer::singleShot(9500, [&]() {
+            QList<QObject*> roots = engine.rootObjects();
+            QObject *rootObj = !roots.isEmpty() ? roots.first() : nullptr;
+            QQuickWindow *win = qobject_cast<QQuickWindow*>(rootObj);
+            const QString outDir = (app.arguments().size() > 2 && !app.arguments().at(2).startsWith("--"))
+                                       ? app.arguments().at(2)
+                                       : QStringLiteral("repair_test");
+
+            // Check Menu Markers & 1280x720 + 1920x1080 hard-edge fix
+            const bool menuMarkersHidden = !markerVisibility.worldMarkersVisible() && !markerVisibility.routeChevronsVisible();
+            if (win) {
+                win->resize(1280, 720);
+                QCoreApplication::processEvents();
+                win->grabWindow().save(outDir + QStringLiteral("_menu_1280x720.png"));
+                win->resize(1920, 1080);
+                QCoreApplication::processEvents();
+                win->grabWindow().save(outDir + QStringLiteral("_menu_1920x1080.png"));
+                win->resize(1280, 800);
+                QCoreApplication::processEvents();
+            }
+
+            // 1. Explore Map -> F2 -> W drives (real QKeyEvent sent through QQuickWindow / InputRouter!)
+            gameManager.startExploreMap(QStringLiteral("ju_gate"));
+            const bool exploreMarkersHidden = !markerVisibility.worldMarkersVisible() && !markerVisibility.routeChevronsVisible();
+            QCoreApplication::processEvents();
+
+            auto sendKey = [&](Qt::Key k, bool press) {
+                if (!win) return;
+                QKeyEvent ev(press ? QEvent::KeyPress : QEvent::KeyRelease, k, Qt::NoModifier);
+                QCoreApplication::sendEvent(win, &ev);
+                QCoreApplication::processEvents();
+            };
+
+            // Toggle F2 to enter sandbox car driving & F7 debug panel
+            sendKey(Qt::Key_F2, true);
+            sendKey(Qt::Key_F2, false);
+            sendKey(Qt::Key_F7, true);
+            sendKey(Qt::Key_F7, false);
+            inputRouter.printDiagnostics(QStringLiteral("Explore+F2"));
+
+            sendKey(Qt::Key_W, true);
+            for (int i = 0; i < 45; ++i) vehicleCtrl.update(1.0f / 60.0f, false);
+            const float exploreSpd = vehicleCtrl.speedKmh();
+            const bool exploreThrottleHeld = vehicleCtrl.keyThrottle();
+            if (win) {
+                win->grabWindow().save(outDir + QStringLiteral("_explore_f2_driving.png"));
+            }
+            sendKey(Qt::Key_W, false);
+
+            // 2. Back to Menu & start Story New Game 3 times (verifying default skips old intro -> Briefing -> Begin -> Playing + driving works!)
+            bool story3xOk = true;
+            float storySpd = 0.0f;
+            bool defaultGoesStraightToBriefing = false;
+            bool playingMarkersShown = false;
+            for (int cycle = 0; cycle < 3; ++cycle) {
+                gameManager.returnToMainMenu();
+                gameManager.startNewGame(1, GameManager::Normal);
+                if (cycle == 0) {
+                    defaultGoesStraightToBriefing = (gameManager.state() == GameManager::StoryIntro && gameManager.introPhase() == GameManager::IntroBriefing);
+                }
+                gameManager.finishBriefingAndStartPrologue();
+                QCoreApplication::processEvents();
+                if (cycle == 0) {
+                    playingMarkersShown = markerVisibility.worldMarkersVisible();
+                }
+                sendKey(Qt::Key_W, true);
+                for (int i = 0; i < 30; ++i) vehicleCtrl.update(1.0f / 60.0f, false);
+                storySpd = vehicleCtrl.speedKmh();
+                if (!vehicleCtrl.keyThrottle() || storySpd < 10.0f || inputRouter.activeTarget() != QLatin1String("car")) {
+                    story3xOk = false;
+                }
+                sendKey(Qt::Key_W, false);
+            }
+            inputRouter.printDiagnostics(QStringLiteral("Story3xDone"));
+
+            qInfo() << "[RepairTest] menuMarkersHidden:" << menuMarkersHidden
+                    << "| exploreMarkersHidden:" << exploreMarkersHidden
+                    << "| playingMarkersShown:" << playingMarkersShown
+                    << "| exploreThrottleHeld:" << exploreThrottleHeld
+                    << "| exploreSpd:" << exploreSpd
+                    << "| deliveredKeys:" << inputRouter.deliveredKeyCount()
+                    << "| defaultStraightToBriefing:" << defaultGoesStraightToBriefing
+                    << "| story3xDriveOk:" << story3xOk
+                    << "| storySpd:" << storySpd;
+            QCoreApplication::exit(0);
+        });
+    }
+
+    if (app.arguments().contains("--profile-intro")) {
+        QTimer::singleShot(9000, [&]() {
+            cinematicPlayer.printShotSchedule();
+            gameManager.replayIntroCinematic();
+            QObject::connect(&incidentPlayer, &IncidentPlayer::incidentFinished, &app, []() {
+                qInfo() << "[ProfileIntro] Full New Intro Incident completed.";
+                QCoreApplication::exit(0);
+            });
+        });
+    }
+
+    if (app.arguments().contains("--test-new-intro")) {
+        auto testStarted = std::make_shared<bool>(false);
+        auto launchTest = [testStarted, &app, &engine, &gameManager, &slidePlayer, &incidentPlayer]() {
+            if (*testStarted) return;
+            *testStarted = true;
+            QList<QObject*> roots = engine.rootObjects();
+            QQuickWindow *win = !roots.isEmpty() ? qobject_cast<QQuickWindow*>(roots.first()) : nullptr;
+            const QString outDir = (app.arguments().size() > 2 && !app.arguments().at(2).startsWith("--"))
+                                       ? app.arguments().at(2)
+                                       : QStringLiteral("new_intro_test");
+            QDir().mkpath(QFileInfo(outDir).absolutePath());
+
+            qInfo() << "[NewIntroTest] Starting New Game (Slot 1, Normal) -> Story Slides...";
+            gameManager.startNewGame(1, GameManager::Normal);
+
+            // Capture slide 1 (3.2s), jump to Slide 3 ("Prof. Sen (phone)") to capture talking dialogue, then Slide 6 ("Mira"), then hold skip -> Loading Screen & Incident
+            QTimer::singleShot(3200, [win, outDir, &slidePlayer]() {
+                if (win) win->grabWindow().save(outDir + QStringLiteral("_slides.png"));
+                slidePlayer.jumpToSlide(2);
+                QTimer::singleShot(900, [win, outDir, &slidePlayer]() {
+                    if (win) win->grabWindow().save(outDir + QStringLiteral("_slides_sen.png"));
+                    slidePlayer.jumpToSlide(5);
+                    QTimer::singleShot(900, [win, outDir, &slidePlayer]() {
+                        if (win) win->grabWindow().save(outDir + QStringLiteral("_slides_mira.png"));
+                        qInfo() << "[NewIntroTest] Saved anime+3D slide captures; holding Esc -> Loading screen & Incident...";
+                        slidePlayer.updateSkipHold(true, 1.1f);
+                        QTimer::singleShot(250, [win, outDir]() {
+                            if (win) win->grabWindow().save(outDir + QStringLiteral("_loading.png"));
+                        });
+                    });
+                });
+            });
+
+            auto shotsScheduled = std::make_shared<bool>(false);
+            QObject::connect(&incidentPlayer, &IncidentPlayer::modeChanged, &app, [win, outDir, shotsScheduled, &incidentPlayer]() {
+                if (incidentPlayer.mode() == IncidentPlayer::ModePlayingBaked && !*shotsScheduled) {
+                    *shotsScheduled = true;
+                    // Verify 0..689 baked frames on disk and cache size < 200 MB
+                    int missingCount = 0;
+                    for (int i = 0; i < incidentPlayer.totalFrames(); ++i) {
+                        const QString fp = QStringLiteral("cache/intro_frames/frame_%1.jpg").arg(i, 4, 10, QChar('0'));
+                        if (!QFileInfo::exists(fp) || QFileInfo(fp).size() <= 0) {
+                            missingCount++;
+                        }
+                    }
+                    qInfo().nospace() << "[NewIntroTest] Cache Check: totalFrames=" << incidentPlayer.totalFrames()
+                                      << " | missingFrames=" << missingCount
+                                      << " | cacheSizeMb=" << QString::number(incidentPlayer.cacheSizeMb(), 'f', 2)
+                                      << " | cacheValid=" << incidentPlayer.cacheValid();
+
+                    QTimer::singleShot(7000, [win, outDir]() {
+                        if (win) win->grabWindow().save(outDir + QStringLiteral("_incident_portal.png"));
+                    });
+                    QTimer::singleShot(11200, [win, outDir]() {
+                        if (win) win->grabWindow().save(outDir + QStringLiteral("_incident_ship.png"));
+                    });
+                    QTimer::singleShot(14500, [win, outDir]() {
+                        if (win) win->grabWindow().save(outDir + QStringLiteral("_incident_armada.png"));
+                    });
+                    QTimer::singleShot(18500, [win, outDir]() {
+                        if (win) win->grabWindow().save(outDir + QStringLiteral("_incident_crack.png"));
+                    });
+                    QTimer::singleShot(23600, [win, outDir]() {
+                        if (win) win->grabWindow().save(outDir + QStringLiteral("_incident_slam.png"));
+                    });
+                }
+            });
+
+            auto passIndex = std::make_shared<int>(0);
+            QObject::connect(&incidentPlayer, &IncidentPlayer::incidentFinished, &app, [win, outDir, passIndex, &gameManager, &slidePlayer, &incidentPlayer]() {
+                if (*passIndex == 0) {
+                    *passIndex = 1;
+                    QTimer::singleShot(2200, [win, outDir, &gameManager, &slidePlayer, &incidentPlayer]() {
+                        if (win) win->grabWindow().save(outDir + QStringLiteral("_briefing.png"));
+                        const bool inBriefing = (gameManager.state() == GameManager::StoryIntro && gameManager.introPhase() == GameManager::IntroBriefing);
+                        qInfo() << "[NewIntroTest] InBriefing after incident:" << inBriefing << "| Testing F17 replay cache reuse...";
+                        gameManager.replayIntroCinematic(false);
+                        // Skip slides immediately to test cached warmup loading screen -> baked replay
+                        QTimer::singleShot(250, [&slidePlayer, &gameManager, &incidentPlayer]() {
+                            slidePlayer.updateSkipHold(true, 1.1f);
+                            QTimer::singleShot(1400, [&gameManager, &incidentPlayer]() {
+                                const bool reusedCacheDirectly = (incidentPlayer.mode() == IncidentPlayer::ModePlayingBaked && incidentPlayer.cacheValid());
+                                qInfo() << "[NewIntroTest] Replay reused baked cache directly:" << reusedCacheDirectly;
+                                gameManager.finishBriefingAndStartPrologue();
+                                qInfo() << "[NewIntroTest] Final State (Playing=3):" << gameManager.state();
+                                QCoreApplication::exit(0);
+                            });
+                        });
+                    });
+                }
+            });
+        };
+
+        auto *waitTimer = new QTimer(&app);
+        waitTimer->setInterval(250);
+        QObject::connect(waitTimer, &QTimer::timeout, &app, [waitTimer, &tileManager, launchTest]() {
+            if (tileManager.initialLoadingDone()) {
+                waitTimer->stop();
+                QTimer::singleShot(1000, launchTest);
+            }
+        });
+        waitTimer->start();
+    }
+
+    if (app.arguments().contains("--test-framework")) {
+        auto *fwTimer = new QTimer(&app);
+        fwTimer->setInterval(250);
+        QObject::connect(fwTimer, &QTimer::timeout, &app, [&, fwTimer]() {
+            if (!tileManager.initialLoadingDone()) return;
+            fwTimer->stop();
+
+            bool allOk = true;
+            for (int diff = 0; diff <= 2; ++diff) {
+                gameManager.startNewGame(1, diff);
+                gameManager.finishBriefingAndStartPrologue();
+
+                // Part D: Begin -> Act 0 (no mission card, no pickup circles) -> 8 beats -> Shelter -> Act 1 -> Mission 1
+                const bool act0Ok = act0System.active() && !markerVisibility.worldMarkersVisible();
+                for (int b = 0; b < 8; ++b) act0System.skipCurrentBeat();
+                act0System.finishAct0ToAct1();
+                missionSystem.beginPrologueSequence();
+
+                const float expectedTimer = (diff == 0) ? 135.0f : ((diff == 2) ? 72.0f : 90.0f);
+                const float expectedWarn  = (diff == 0) ? 4.5f : ((diff == 2) ? 2.0f : 3.0f);
+                const bool timerOk = std::abs(missionSystem.scaledTimeLimitSec() - expectedTimer) < 0.5f;
+                const bool warnOk  = std::abs(eventScheduler.warningDurationSec() - expectedWarn) < 0.1f;
+
+                // Verify Prologue Walk starts with ZERO markers/circles/arrows
+                const bool prologueNoMarkers = act0Ok && (missionSystem.sequencePhase() == MissionSystem::SeqPrologueWalk) &&
+                                               !markerVisibility.worldMarkersVisible() &&
+                                               !markerVisibility.routeChevronsVisible() &&
+                                               markerVisibility.checkMarkerRule();
+
+                // Advance Prologue -> BriefingDialogue -> CameraReveal -> MissionCard -> MarkerReveal -> ActiveStep
+                missionSystem.skipSequencePhase(); // -> BriefingDialogue
+                const bool dlgOk = dialogueSystem.active();
+                missionSystem.skipSequencePhase(); // -> CameraReveal
+                const bool camRevealOk = missionSystem.revealCameraActive();
+                missionSystem.skipSequencePhase(); // -> MissionCard
+                const bool cardNoMarkers = !markerVisibility.worldMarkersVisible();
+                missionSystem.skipSequencePhase(); // -> MarkerReveal
+                missionSystem.skipSequencePhase(); // -> ActiveStep
+                const bool activeStepOk = markerVisibility.worldMarkersVisible() && markerVisibility.checkMarkerRule();
+
+                // Complete Step 1 (go_to) & Step 2 (pick_up) at Point A (jadavpur_8b)
+                for (int step = 0; step < 2; ++step) {
+                    const float ptAE = missionSystem.targetEastM();
+                    const float ptAN = missionSystem.targetNorthM();
+                    vehicleCtrl.teleportToPose(ptAE, 0.0f, -ptAN, 0.0f);
+                    for (int s = 0; s < 32; ++s) {
+                        missionSystem.update(vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), 0.0f, 0.06f);
+                        gameManager.tick(0.06f);
+                    }
+                    if (missionSystem.sequencePhase() == MissionSystem::SeqMarkerReveal) {
+                        missionSystem.skipSequencePhase();
+                    }
+                }
+                // Advance CompleteCard -> DUMMY_M02 -> ActiveStep
+                if (missionSystem.sequencePhase() == MissionSystem::SeqCompleteCard) {
+                    missionSystem.skipSequencePhase(); // -> DUMMY_M02 BriefingDialogue
+                }
+                while (missionSystem.sequencePhase() != MissionSystem::SeqActiveStep && !missionSystem.campaignComplete()) {
+                    missionSystem.skipSequencePhase();
+                }
+                const bool reachedB = (missionSystem.missionId() == QLatin1String("DUMMY_M02")) &&
+                                      (missionSystem.passengersCount() == 4);
+
+                // Test 0 HP -> GameOver -> Retry from checkpoint
+                vehicleCtrl.setHealthAndZones(0.0f, 100.0f, 0.0f, 0.0f, 0.0f);
+                gameManager.tick(0.016f);
+                const bool gameOverOk = (gameManager.state() == GameManager::GameOver);
+                gameManager.restartFromCheckpoint();
+                const float minHp = (diff == 2) ? 30.0f : 50.0f;
+                const bool respawnOk = (gameManager.state() == GameManager::Playing) && (vehicleCtrl.health() >= minHp);
+
+                // Quit to menu & Continue loads right state
+                gameManager.returnToMainMenu();
+                const bool menuNoMarkers = !markerVisibility.worldMarkersVisible();
+                const bool contOk = gameManager.continueSlot(1) &&
+                                    (gameManager.difficulty() == diff) &&
+                                    (missionSystem.missionId() == QLatin1String("DUMMY_M02")) &&
+                                    (missionSystem.passengersCount() == 4);
+
+                // Move to Point B (jadavpur_station) & dwell 1.6 s -> CompleteCard -> Campaign Complete
+                const float ptBE = missionSystem.targetEastM();
+                const float ptBN = missionSystem.targetNorthM();
+                vehicleCtrl.teleportToPose(ptBE, 0.0f, -ptBN, 0.0f);
+                for (int s = 0; s < 32; ++s) {
+                    missionSystem.update(vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), 0.0f, 0.06f);
+                    gameManager.tick(0.06f);
+                }
+                if (missionSystem.sequencePhase() == MissionSystem::SeqCompleteCard) {
+                    missionSystem.skipSequencePhase();
+                }
+                const bool completeOk = missionSystem.campaignComplete() && !markerVisibility.worldMarkersVisible();
+
+                qInfo().nospace() << "[FrameworkTest] Diff=" << gameManager.difficultyLabel()
+                                  << " | Timer=" << missionSystem.scaledTimeLimitSec() << " (" << timerOk << ")"
+                                  << " | Warn=" << eventScheduler.warningDurationSec() << "s (" << warnOk << ")"
+                                  << " | Seq(Prologue=" << prologueNoMarkers << ",Cam=" << camRevealOk << ",Card=" << cardNoMarkers << ",Active=" << activeStepOk << ")"
+                                  << " | Dlg=" << dlgOk
+                                  << " | PointA->B=" << reachedB
+                                  << " | GameOver/Respawn=" << (gameOverOk && respawnOk)
+                                  << " | Save/Continue=" << (contOk && menuNoMarkers)
+                                  << " | Complete=" << completeOk;
+                allOk = allOk && timerOk && warnOk && prologueNoMarkers && camRevealOk && cardNoMarkers && activeStepOk && dlgOk && reachedB && gameOverOk && respawnOk && contOk && menuNoMarkers && completeOk;
+            }
+
+            // VFX, Portal, AlienFleet & Veil acceptance verification
+            vfxSystem.clearAll();
+            alienFleet.clearAll();
+            vfxSystem.spawnExplosion(QVector3D(0.0f, 0.0f, 0.0f), 1.4f);
+            const int pid = vfxSystem.openPortal(QVector3D(20.0f, 12.0f, -20.0f), 14.0f, 6.0f);
+            alienFleet.ensureMothershipVisible();
+            alienFleet.spawnCarrierAt(QVector3D(-40.0f, 0.0f, 30.0f));
+            alienFleet.spawnDropshipAt(QVector3D(35.0f, 0.0f, 25.0f));
+            alienFleet.spawnFighterFlyby(QVector3D(0.0f, 0.0f, 0.0f));
+            vfxSystem.spawnBuildingDamage(QVector3D(10.0f, 4.0f, 10.0f), 0.0f, 1.0f);
+            vfxSystem.triggerBridgeCollapse(QVector3D(-20.0f, 0.0f, -20.0f), 0.0f);
+            vfxSystem.triggerRoadCrack(QVector3D(15.0f, 0.0f, -10.0f), 45.0f, 20.0f);
+            vfxSystem.tick(0.016f, QVector3D(0, 10, 40), 0.0f, QVector3D(0, 0, 0));
+            alienFleet.tick(0.016f, QVector3D(0, 0, 0));
+            const bool vfxOk = (vfxSystem.totalActiveParticles() > 0) && (vfxSystem.activePortalCount() == 1) && (alienFleet.activeShipCount() >= 4);
+
+            // Veil bounce + 3s EMP disable test
+            vfxSystem.setVeilGameplayEnabled(true);
+            vehicleCtrl.teleportToPose(vfxSystem.veilRadius() + 2.0f, 0.0f, 0.0f, 90.0f);
+            vfxSystem.tick(0.016f, QVector3D(0, 10, 40), 0.0f, QVector3D(vehicleCtrl.posX(), 0.0f, vehicleCtrl.posZ()));
+            const bool veilOk = vehicleCtrl.isEmpDisabled() && (vfxSystem.veilEmpRemaining() > 2.5f);
+            vfxSystem.closePortal(pid);
+            vfxSystem.clearAll();
+            alienFleet.clearAll();
+            qInfo() << "[VfxFleetTest] Particles/Portals/Ships=" << vfxOk << "| VeilBounceEMP=" << veilOk;
+            allOk = allOk && vfxOk && veilOk;
+
+            // Railway Station, 3 Trains, 250 Crowd Agents & Derail test
+            railwaySystem.spawnTrainNow(0, false);
+            railwaySystem.spawnTrainNow(1, false);
+            railwaySystem.spawnTrainNow(0, true);
+            railwaySystem.tick(0.016f, railwaySystem.stationPlatformSpot());
+            const bool railAliveOk = (railwaySystem.activeTrainCount() == 3) && (railwaySystem.activeAgentCount() == 250);
+            railwaySystem.derail(-1);
+            railwaySystem.tick(0.016f, railwaySystem.stationPlatformSpot());
+            railwaySystem.blockTracks(false);
+            qInfo() << "[RailwayTest] Trains(3)=" << railwaySystem.activeTrainCount() << "Agents(250)=" << railwaySystem.activeAgentCount() << "Ok=" << railAliveOk;
+            allOk = allOk && railAliveOk;
+
+            // InvasionDirector Part A verification
+            dialogueSystem.clear();
+            gameManager.returnToMainMenu();
+            invasionDirector.tick(0.016f, QVector3D(0, 10, 0), QVector3D(0, 0, 0), QVector3D(0, 0, -1), 62.0f);
+            const bool offInMenu = !invasionDirector.active();
+            gameManager.startExploreMap(QStringLiteral("ju_gate_3"));
+            invasionDirector.setDebugEnableInExplore(false);
+            invasionDirector.tick(0.016f, QVector3D(0, 10, 0), QVector3D(0, 0, 0), QVector3D(0, 0, -1), 62.0f);
+            const bool offInExplore = !invasionDirector.active();
+            invasionDirector.setDebugEnableInExplore(true);
+            invasionDirector.setManualIntensity(4);
+            invasionDirector.tick(0.016f, QVector3D(0, 10, 0), QVector3D(200, 0, 200), QVector3D(0, 0, -1), 62.0f);
+            invasionDirector.triggerSkyLayer();
+            invasionDirector.triggerMidLayer();
+            invasionDirector.triggerNearLayer();
+            const bool directorActiveOk = invasionDirector.active() && (invasionDirector.intensity() == 4) && !invasionDirector.nearLayerSuspended();
+            invasionDirector.setDebugEnableInExplore(false);
+            invasionDirector.setManualIntensity(-1);
+            gameManager.returnToMainMenu();
+            qInfo() << "[InvasionDirectorTest] OffInMenu=" << offInMenu << "OffInExplore=" << offInExplore << "ActiveSkyMidNear=" << directorActiveOk;
+            allOk = allOk && offInMenu && offInExplore && directorActiveOk;
+
+            // DamageStateSystem Part B test (10, 30, 60, 90, 120 sites)
+            damageState.setActLevel(0); const int c0 = damageState.activeSiteCount();
+            damageState.setActLevel(1); const int c1 = damageState.activeSiteCount();
+            damageState.setActLevel(2); const int c2 = damageState.activeSiteCount();
+            damageState.setActLevel(3); const int c3 = damageState.activeSiteCount();
+            damageState.setActLevel(4); const int c4 = damageState.activeSiteCount();
+            const bool dmgOk = (c0 == 10 && c1 == 30 && c2 == 60 && c3 == 90 && c4 == 120);
+            damageState.setActLevel(-1);
+            qInfo() << "[DamageStateTest] Sites=" << c0 << c1 << c2 << c3 << c4 << "| Ok=" << dmgOk;
+            allOk = allOk && dmgOk;
+
+            qInfo() << "[FrameworkTest] ALL DIFFICULTIES PASSED:" << allOk;
+            QCoreApplication::exit(allOk ? 0 : 1);
+        });
+        fwTimer->start();
     }
 
     return app.exec();

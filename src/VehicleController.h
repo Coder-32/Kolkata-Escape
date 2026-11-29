@@ -214,6 +214,8 @@ public:
     float posX() const { return m_x; }
     float posY() const { return m_y; }
     float posZ() const { return m_z; }
+    float vx() const { return m_vx; }
+    float vz() const { return m_vz; }
     float verticalVel() const { return m_vy; }
     bool onGround() const { return m_onGround; }
     float yawDeg() const { return m_yawDeg; }

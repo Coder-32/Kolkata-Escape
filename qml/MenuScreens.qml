@@ -12,14 +12,18 @@ Item {
     component MenuBtn : Button {
         focusPolicy: Qt.NoFocus
         focus: false
+        onPressed: if (menuRoot.gameMgr) menuRoot.gameMgr.emitMenuSound("menu_select")
+        onHoveredChanged: if (hovered && menuRoot.gameMgr) menuRoot.gameMgr.emitMenuSound("menu_move")
     }
     component MenuSlider : Slider {
         focusPolicy: Qt.NoFocus
         focus: false
+        onMoved: if (menuRoot.gameMgr) menuRoot.gameMgr.emitMenuSound("menu_slider")
     }
     component MenuCheckBox : CheckBox {
         focusPolicy: Qt.NoFocus
         focus: false
+        onToggled: if (menuRoot.gameMgr) menuRoot.gameMgr.emitMenuSound("menu_select")
     }
 
     required property var gameMgr
@@ -102,6 +106,7 @@ Item {
             }
         }
         if (key === Qt.Key_Escape) {
+            gameMgr.emitMenuSound("menu_back")
             if (subScreen === "controls") { subScreen = "settings"; return true }
             if (subScreen === "settings") {
                 subScreen = "main"

@@ -29,6 +29,7 @@
 #include "InvasionDirector.h"
 #include "DamageStateSystem.h"
 #include "Act0System.h"
+#include "AudioManager.h"
 #ifdef ENABLE_RACE_MODE
 #include "RaceManager.h"
 #include <QtQml/QQmlExtensionPlugin>
@@ -163,6 +164,16 @@ int main(int argc, char *argv[]) {
     incidentPlayer.loadTimeline(QStringLiteral(KOLKATA_DATA_DIR "/incident_timeline.json"));
     incidentPlayer.validateCache();
 
+    AudioManager audioManager;
+    audioManager.initialize(&gameManager, &vehicleCtrl);
+    audioManager.hookCheckpointSystem(&checkpointSystem);
+    audioManager.hookMissionSystem(&missionSystem);
+    audioManager.hookRailwaySystem(&railwaySystem);
+    audioManager.hookInvasionDirector(&invasionDirector);
+    audioManager.hookStorySlidePlayer(&slidePlayer);
+    audioManager.hookCinematicPlayer(&cinematicPlayer);
+    audioManager.hookIncidentPlayer(&incidentPlayer);
+
     bool pendingForceRebake = false;
     QObject::connect(&gameManager, &GameManager::newIntroRequested, &gameManager, [&](bool forceRebake) {
         pendingForceRebake = forceRebake;
@@ -256,6 +267,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("invasionDirector", &invasionDirector);
     engine.rootContext()->setContextProperty("damageState", &damageState);
     engine.rootContext()->setContextProperty("act0System", &act0System);
+    engine.rootContext()->setContextProperty("audioManager", &audioManager);
 #ifdef ENABLE_RACE_MODE
     race::RaceManager raceManager;
     raceManager.initialize(&loader, &streetFurniture);

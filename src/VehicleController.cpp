@@ -1,4 +1,5 @@
 #include "VehicleController.h"
+#include "AudioManager.h"
 #include "CampusBuilder.h"
 #include "CrashFXSystem.h"
 #include "StreetFurniture.h"
@@ -499,6 +500,10 @@ void VehicleController::update(float frameDt, bool lookBehind) {
     }
 
     m_physicsStepMs = static_cast<float>(m_perfTimer.nsecsElapsed()) / 1000000.0f;
+
+    if (AudioManager::instance()) {
+        AudioManager::instance()->updateVehicleAudio(dtClamped);
+    }
 
     emit poseChanged();
     emit drivetrainChanged();

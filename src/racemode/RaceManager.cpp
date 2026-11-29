@@ -1,4 +1,5 @@
 #include "RaceManager.h"
+#include "AudioManager.h"
 
 #include <QColor>
 #include <QQuickWindow>
@@ -62,6 +63,18 @@ void RaceManager::setState(RaceState next) {
     m_state = next;
     const bool gameplayKeys = (m_state == StateCountdown || m_state == StateRacing);
     m_input->setActive(gameplayKeys);
+
+    if (AudioManager::instance()) {
+        if (m_state == StateRacing || m_state == StateCountdown) {
+            AudioManager::instance()->playMusic(QStringLiteral("music_race"));
+            AudioManager::instance()->playAmbience(QStringLiteral("ambient_city"));
+        } else if (m_state == StateFinished) {
+            AudioManager::instance()->stopMusic();
+        } else if (m_state == StatePaused) {
+            AudioManager::instance()->playSound(QStringLiteral("game_pause"));
+        }
+    }
+
     emit stateChanged();
 }
 
@@ -161,6 +174,10 @@ void RaceManager::exitToMainMenu() {
         m_tileStreamer->clearAllTiles();
     }
     m_audio->stopAll();
+    if (AudioManager::instance()) {
+        AudioManager::instance()->playMusic(QStringLiteral("music_menu"));
+        AudioManager::instance()->stopAmbience();
+    }
     setState(StateInactive);
 }
 

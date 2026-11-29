@@ -8,6 +8,7 @@
 #include "StorySlidePlayer.h"
 #include "CinematicPlayer.h"
 #include "IncidentPlayer.h"
+#include "DialogueSystem.h"
 
 #include <QCoreApplication>
 #include <QDebug>
@@ -103,13 +104,13 @@ QUrl AudioManager::resolveAudioUrl(const QString &filename) const {
         }
     }
 
-    // Try Qt resource path fallback
     const QString qrcPath = QStringLiteral("qrc:/assets/audio/") + name;
     return QUrl(qrcPath);
 }
 
 void AudioManager::preloadSounds() {
-    const QStringList commonSounds = {
+    const QStringList allSounds = {
+        // Menu & UI
         QStringLiteral("menu_move"),
         QStringLiteral("menu_select"),
         QStringLiteral("menu_back"),
@@ -117,11 +118,15 @@ void AudioManager::preloadSounds() {
         QStringLiteral("game_pause"),
         QStringLiteral("game_resume"),
         QStringLiteral("game_over"),
+
+        // Checkpoints & Laps
         QStringLiteral("checkpoint"),
         QStringLiteral("lap_complete"),
         QStringLiteral("sfx_step_complete"),
         QStringLiteral("sfx_pickup_arrived"),
         QStringLiteral("race_finish"),
+
+        // Collisions
         QStringLiteral("crash_building"),
         QStringLiteral("crash_tree"),
         QStringLiteral("crash_lamppost"),
@@ -130,33 +135,75 @@ void AudioManager::preloadSounds() {
         QStringLiteral("crash_landing"),
         QStringLiteral("crash_prop"),
         QStringLiteral("glass_shatter"),
+
+        // Vehicle
         QStringLiteral("gear_shift"),
         QStringLiteral("engine_stall"),
+        QStringLiteral("nitro_burst"),
+        QStringLiteral("car_horn"),
+        QStringLiteral("tire_skid"),
+
+        // Race mode & Pickups
+        QStringLiteral("coin_pickup"),
+        QStringLiteral("purchase_success"),
+        QStringLiteral("insufficient_coins"),
+        QStringLiteral("countdown_beep"),
+        QStringLiteral("countdown_go"),
+        QStringLiteral("emp_pulse"),
+        QStringLiteral("emp_counter"),
+
+        // World & Ambience
         QStringLiteral("sfx_crossing_bell"),
         QStringLiteral("sfx_train_horn"),
+        QStringLiteral("sfx_train_brake_squeal"),
+        QStringLiteral("sfx_train_door_beep"),
+        QStringLiteral("sfx_train_door_chime"),
         QStringLiteral("sfx_distant_explosion"),
         QStringLiteral("sfx_siren"),
-        QStringLiteral("nitro_burst"),
-        QStringLiteral("coin_pickup"),
-        QStringLiteral("emp_pulse"),
-        QStringLiteral("emp_counter")
+        QStringLiteral("birds"),
+        QStringLiteral("phone_ring"),
+        QStringLiteral("portal_open"),
+        QStringLiteral("ship_pass"),
+        QStringLiteral("shockwave"),
+        QStringLiteral("tremor")
     };
 
-    for (const QString &snd : commonSounds) {
+    for (const QString &snd : allSounds) {
         getOrCreateSound(snd);
     }
 }
 
 QSoundEffect *AudioManager::getOrCreateSound(const QString &name) {
-    if (m_soundCache.contains(name)) {
-        return m_soundCache.value(name);
+    auto it = m_soundPools.find(name);
+    if (it != m_soundPools.end() && !it.value().isEmpty()) {
+        int &idx = m_soundPoolIndices[name];
+        QSoundEffect *eff = it.value()[idx];
+        idx = (idx + 1) % it.value().size();
+        return eff;
     }
 
     QUrl url = resolveAudioUrl(name);
-    QSoundEffect *effect = new QSoundEffect(this);
-    effect->setSource(url);
-    m_soundCache.insert(name, effect);
-    return effect;
+    const int poolSize = 3;
+    QVector<QSoundEffect*> pool;
+    pool.reserve(poolSize);
+    for (int i = 0; i < poolSize; ++i) {
+        auto *eff = new QSoundEffect(this);
+        eff->setSource(url);
+        pool.append(eff);
+    }
+    m_soundPools.insert(name, pool);
+    m_soundPoolIndices.insert(name, 1);
+    return pool[0];
+}
+
+float AudioManager::effectiveMusicVol() const {
+    if (m_muted) return 0.0f;
+    return (m_masterVolume / 100.0f) * (m_musicVolume / 100.0f) * 0.75f;
+}
+
+float AudioManager::effectiveSfxVol() const {
+    if (m_muted) return 0.0f;
+    return (m_masterVolume / 100.0f) * (m_sfxVolume / 100.0f);
 }
 
 void AudioManager::initialize(GameManager *gameMgr, VehicleController *vehicle) {
@@ -164,10 +211,12 @@ void AudioManager::initialize(GameManager *gameMgr, VehicleController *vehicle) 
     m_vehicle = vehicle;
 
     if (m_gameMgr) {
+        m_masterVolume = m_gameMgr->masterVolume();
         m_musicVolume = m_gameMgr->musicVolume();
         m_sfxVolume = m_gameMgr->sfxVolume();
 
         connect(m_gameMgr, &GameManager::settingsChanged, this, [this]() {
+            setMasterVolume(m_gameMgr->masterVolume());
             setMusicVolume(m_gameMgr->musicVolume());
             setSfxVolume(m_gameMgr->sfxVolume());
         });
@@ -183,17 +232,16 @@ void AudioManager::initialize(GameManager *gameMgr, VehicleController *vehicle) 
         });
     }
 
-    // Start initial music state based on current game state
     onGameStateChanged();
 }
 
 void AudioManager::hookCheckpointSystem(CheckpointSystem *chk) {
     if (!chk) return;
     connect(chk, &CheckpointSystem::checkpointSaved, this, [this](const QString &, bool) {
-        playSound(QStringLiteral("checkpoint"), 0.9f);
+        playSound(QStringLiteral("checkpoint"), 0.95f);
     });
     connect(chk, &CheckpointSystem::checkpointRespawned, this, [this](const QString &, float) {
-        playSound(QStringLiteral("checkpoint"), 0.9f);
+        playSound(QStringLiteral("checkpoint"), 0.95f);
     });
 }
 
@@ -204,6 +252,21 @@ void AudioManager::hookMissionSystem(MissionSystem *ms) {
     });
     connect(ms, &MissionSystem::objectiveArrived, this, [this](const QString &, const QString &, const QString &, const QString &cue) {
         playCue(cue.isEmpty() ? QStringLiteral("sfx_pickup_arrived") : cue, 0.95f);
+    });
+    connect(ms, &MissionSystem::missionCompleted, this, [this](const QString &, const QString &) {
+        playSound(QStringLiteral("race_finish"), 1.0f);
+    });
+    connect(ms, &MissionSystem::missionFailed, this, [this](const QString &, const QString &) {
+        playSound(QStringLiteral("game_over"), 1.0f);
+    });
+    connect(ms, &MissionSystem::midMissionReached, this, [this](const QString &) {
+        playSound(QStringLiteral("checkpoint"), 0.95f);
+    });
+    connect(ms, &MissionSystem::actChanged, this, [this](const QString &) {
+        playSound(QStringLiteral("lap_complete"), 1.0f);
+    });
+    connect(ms, &MissionSystem::garageRequested, this, [this](const QString &) {
+        playSound(QStringLiteral("purchase_success"), 0.9f);
     });
 }
 
@@ -236,15 +299,41 @@ void AudioManager::hookIncidentPlayer(IncidentPlayer *ip) {
     connect(ip, &IncidentPlayer::soundCueRequested, this, &AudioManager::onSoundCueRequested);
 }
 
+void AudioManager::hookDialogueSystem(DialogueSystem *ds) {
+    if (!ds) return;
+    connect(ds, &DialogueSystem::lineChanged, this, [this, ds]() {
+        if (ds->active()) {
+            if (ds->radioStyle()) {
+                playSound(QStringLiteral("phone_ring"), 0.70f);
+            }
+            if (m_musicPlayer && m_musicPlayer->isPlaying()) {
+                m_musicPlayer->setVolume(effectiveMusicVol() * 0.40f);
+            }
+        }
+    });
+    connect(ds, &DialogueSystem::dialogueFinished, this, [this](const QString &) {
+        if (m_musicPlayer && m_musicPlayer->isPlaying()) {
+            m_musicPlayer->setVolume(effectiveMusicVol());
+        }
+    });
+}
+
+void AudioManager::setMasterVolume(int vol) {
+    int clamped = std::clamp(vol, 0, 100);
+    if (m_masterVolume != clamped) {
+        m_masterVolume = clamped;
+        if (m_musicPlayer) m_musicPlayer->setVolume(effectiveMusicVol());
+        if (m_ambiencePlayer) m_ambiencePlayer->setVolume(effectiveSfxVol() * 0.55f);
+        emit volumeChanged();
+    }
+}
+
 void AudioManager::setMusicVolume(int vol) {
     int clamped = std::clamp(vol, 0, 100);
     if (m_musicVolume != clamped) {
         m_musicVolume = clamped;
         if (m_musicPlayer) {
-            m_musicPlayer->setVolume(m_muted ? 0.0f : (m_musicVolume / 100.0f) * 0.75f);
-        }
-        if (m_ambiencePlayer) {
-            m_ambiencePlayer->setVolume(m_muted ? 0.0f : (m_musicVolume / 100.0f) * 0.60f);
+            m_musicPlayer->setVolume(effectiveMusicVol());
         }
         emit volumeChanged();
     }
@@ -254,6 +343,9 @@ void AudioManager::setSfxVolume(int vol) {
     int clamped = std::clamp(vol, 0, 100);
     if (m_sfxVolume != clamped) {
         m_sfxVolume = clamped;
+        if (m_ambiencePlayer) {
+            m_ambiencePlayer->setVolume(effectiveSfxVol() * 0.55f);
+        }
         emit volumeChanged();
     }
 }
@@ -261,19 +353,19 @@ void AudioManager::setSfxVolume(int vol) {
 void AudioManager::setMuted(bool mute) {
     if (m_muted != mute) {
         m_muted = mute;
-        setMusicVolume(m_musicVolume);
+        if (m_musicPlayer) m_musicPlayer->setVolume(effectiveMusicVol());
+        if (m_ambiencePlayer) m_ambiencePlayer->setVolume(effectiveSfxVol() * 0.55f);
         emit volumeChanged();
     }
 }
 
 void AudioManager::playSound(const QString &name, float intensity) {
-    if (m_muted || m_sfxVolume <= 0) return;
+    if (m_muted || m_sfxVolume <= 0 || m_masterVolume <= 0) return;
 
     QSoundEffect *effect = getOrCreateSound(name);
     if (!effect) return;
 
-    const float baseVolume = (m_sfxVolume / 100.0f);
-    const float effVol = std::clamp(baseVolume * intensity, 0.01f, 1.0f);
+    const float effVol = std::clamp(effectiveSfxVol() * intensity, 0.01f, 1.0f);
     effect->setVolume(effVol);
     effect->play();
 }
@@ -289,7 +381,6 @@ void AudioManager::playMenuSound(const QString &name) {
 void AudioManager::playCue(const QString &cueName, float volumeScale) {
     if (cueName.isEmpty()) return;
 
-    // Check custom mappings for story and cinematic cues
     QString mappedSound = cueName;
     if (cueName == QLatin1String("slide_dawn") || cueName == QLatin1String("slide_campus") || cueName == QLatin1String("station_ambience")) {
         playAmbience(QStringLiteral("ambient_city"));
@@ -330,7 +421,7 @@ void AudioManager::playMusic(const QString &trackName, bool loop) {
         m_musicPlayer->stop();
         m_musicPlayer->setSource(resolveAudioUrl(trackName));
         m_musicPlayer->setLoopCount(loop ? QSoundEffect::Infinite : 1);
-        m_musicPlayer->setVolume(m_muted ? 0.0f : (m_musicVolume / 100.0f) * 0.75f);
+        m_musicPlayer->setVolume(effectiveMusicVol());
         m_musicPlayer->play();
     }
     emit musicChanged();
@@ -354,7 +445,7 @@ void AudioManager::playAmbience(const QString &ambienceName, bool loop) {
         m_ambiencePlayer->stop();
         m_ambiencePlayer->setSource(resolveAudioUrl(ambienceName));
         m_ambiencePlayer->setLoopCount(loop ? QSoundEffect::Infinite : 1);
-        m_ambiencePlayer->setVolume(m_muted ? 0.0f : (m_musicVolume / 100.0f) * 0.60f);
+        m_ambiencePlayer->setVolume(effectiveSfxVol() * 0.55f);
         m_ambiencePlayer->play();
     }
 }
@@ -383,6 +474,7 @@ void AudioManager::onGameStateChanged() {
         stopVehicleAudio();
         break;
 
+    case GameManager::ExploreMap:
     case GameManager::Playing:
         playMusic(QStringLiteral("music_gameplay"));
         playAmbience(QStringLiteral("ambient_city"));
@@ -390,10 +482,22 @@ void AudioManager::onGameStateChanged() {
 
     case GameManager::Paused:
         if (m_musicPlayer && m_musicPlayer->isPlaying()) {
-            // Duck music volume by half while paused
-            m_musicPlayer->setVolume((m_musicVolume / 100.0f) * 0.35f);
+            m_musicPlayer->setVolume(effectiveMusicVol() * 0.35f);
         }
         playSound(QStringLiteral("game_pause"), 0.85f);
+        break;
+
+    case GameManager::Cutscene:
+        if (m_musicPlayer && m_musicPlayer->isPlaying()) {
+            m_musicPlayer->setVolume(effectiveMusicVol() * 0.30f);
+        }
+        stopVehicleAudio();
+        break;
+
+    case GameManager::Dialogue:
+        if (m_musicPlayer && m_musicPlayer->isPlaying()) {
+            m_musicPlayer->setVolume(effectiveMusicVol() * 0.40f);
+        }
         break;
 
     case GameManager::GameOver:
@@ -401,6 +505,14 @@ void AudioManager::onGameStateChanged() {
         stopAmbience();
         stopVehicleAudio();
         playSound(QStringLiteral("game_over"), 1.0f);
+        break;
+
+    case GameManager::LevelComplete:
+    case GameManager::Ending:
+        stopMusic();
+        stopAmbience();
+        stopVehicleAudio();
+        playSound(QStringLiteral("race_finish"), 1.0f);
         break;
 
     default:
@@ -422,7 +534,8 @@ void AudioManager::onSoundCueRequested(const QString &cueName) {
 
 void AudioManager::updateVehicleAudio(float dt) {
     if (!m_vehicle || !m_gameMgr) return;
-    if (m_gameMgr->state() != GameManager::Playing) {
+    const int st = m_gameMgr->state();
+    if (st != GameManager::Playing && st != GameManager::ExploreMap) {
         if (m_vehicleAudioStarted) stopVehicleAudio();
         return;
     }
@@ -432,25 +545,41 @@ void AudioManager::updateVehicleAudio(float dt) {
     const float throttle = m_vehicle->inputThrottle();
     const bool isBraking = m_vehicle->isBraking();
     const bool isHandbrake = m_vehicle->keyHandbrake();
-    const bool isHorn = m_vehicle->isHornActive();
+    const bool isHorn = m_vehicle->keyHorn();
     const int gear = m_vehicle->gear();
 
-    // Check gear change
     if (gear != m_lastGear && speedKmh > 5.0f) {
         playSound(QStringLiteral("gear_shift"), 0.70f);
         m_lastGear = gear;
     }
 
-    updateEngineLayers(rpm, speedKmh, throttle, isBraking, isHandbrake, isHorn);
+    const float rad = m_vehicle->yawDeg() * 0.0174532925f;
+    const float fwdX = std::sin(rad);
+    const float fwdZ = -std::cos(rad);
+    const float rgtX = -fwdZ;
+    const float rgtZ = fwdX;
+    const float latSpd = std::abs(m_vehicle->vx() * rgtX + m_vehicle->vz() * rgtZ);
+    const bool isSkid = (isHandbrake && speedKmh > 15.0f) || (isBraking && speedKmh > 38.0f) || (latSpd > 2.8f && speedKmh > 20.0f);
 
-    // Cooldown for continuous scrapes
+    updateEngineLayers(rpm, speedKmh, throttle, isBraking, isSkid, isHorn);
+
     if (m_scrapeCooldown > 0.0f) {
         m_scrapeCooldown -= dt;
     }
 }
 
-void AudioManager::updateEngineLayers(float rpm, float speedKmh, float throttle, bool isBraking, bool isHandbrake, bool isHorn) {
-    if (m_muted || m_sfxVolume <= 0) {
+void AudioManager::updateCustomEngineAudio(float dt, float rpm, float speedKmh, float throttle, bool isBraking, bool isSkid, bool horn) {
+    Q_UNUSED(dt);
+    if (m_muted || m_sfxVolume <= 0 || m_masterVolume <= 0) {
+        stopVehicleAudio();
+        return;
+    }
+    updateEngineLayers(rpm, speedKmh, throttle, isBraking, isSkid, horn);
+}
+
+void AudioManager::updateEngineLayers(float rpm, float speedKmh, float throttle, bool isBraking, bool isSkid, bool isHorn) {
+    Q_UNUSED(isBraking);
+    if (m_muted || m_sfxVolume <= 0 || m_masterVolume <= 0) {
         stopVehicleAudio();
         return;
     }
@@ -463,11 +592,6 @@ void AudioManager::updateEngineLayers(float rpm, float speedKmh, float throttle,
         m_vehicleAudioStarted = true;
     }
 
-    // RPM crossfade calculations
-    // Idle: 900-1800
-    // Low: 1500-3600
-    // Mid: 3000-5800
-    // High: 5200-7500
     float wIdle = 0.0f, wLow = 0.0f, wMid = 0.0f, wHigh = 0.0f;
 
     if (rpm < 1800.0f) {
@@ -483,7 +607,7 @@ void AudioManager::updateEngineLayers(float rpm, float speedKmh, float throttle,
         wHigh = 1.0f;
     }
 
-    const float masterSfx = (m_sfxVolume / 100.0f) * 0.65f;
+    const float masterSfx = effectiveSfxVol() * 0.65f;
     const float loadFactor = 0.70f + 0.30f * std::clamp(throttle, 0.0f, 1.0f);
 
     m_engineIdle->setVolume(wIdle * masterSfx * 0.75f);
@@ -491,9 +615,7 @@ void AudioManager::updateEngineLayers(float rpm, float speedKmh, float throttle,
     m_engineMid->setVolume(wMid * masterSfx * loadFactor);
     m_engineHigh->setVolume(wHigh * masterSfx * loadFactor);
 
-    // Tire skid on handbrake or sharp braking at speed
-    const bool isSkidding = (isHandbrake && speedKmh > 18.0f) || (isBraking && speedKmh > 45.0f);
-    if (isSkidding) {
+    if (isSkid) {
         const float skidVol = std::clamp(speedKmh / 80.0f, 0.25f, 0.85f) * masterSfx;
         m_skidPlayer->setVolume(skidVol);
         if (!m_skidPlayer->isPlaying()) m_skidPlayer->play();
@@ -501,7 +623,6 @@ void AudioManager::updateEngineLayers(float rpm, float speedKmh, float throttle,
         if (m_skidPlayer->isPlaying()) m_skidPlayer->stop();
     }
 
-    // Car horn
     if (isHorn) {
         m_hornPlayer->setVolume(masterSfx * 0.95f);
         if (!m_hornPlayer->isPlaying()) m_hornPlayer->play();

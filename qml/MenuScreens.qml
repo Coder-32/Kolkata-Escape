@@ -18,12 +18,12 @@ Item {
     component MenuSlider : Slider {
         focusPolicy: Qt.NoFocus
         focus: false
-        onMoved: if (menuRoot.gameMgr) menuRoot.gameMgr.emitMenuSound("menu_slider")
+        onPositionChanged: if (pressed && menuRoot.gameMgr) menuRoot.gameMgr.emitMenuSound("menu_slider")
     }
     component MenuCheckBox : CheckBox {
         focusPolicy: Qt.NoFocus
         focus: false
-        onToggled: if (menuRoot.gameMgr) menuRoot.gameMgr.emitMenuSound("menu_select")
+        onCheckStateChanged: if (menuRoot.gameMgr) menuRoot.gameMgr.emitMenuSound("menu_select")
     }
 
     required property var gameMgr

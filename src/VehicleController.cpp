@@ -1446,6 +1446,7 @@ void VehicleController::repairVehicle() {
     m_hitStopTimer = 0.0f;
     m_steerYankDeg = 0.0f;
     setCrackLevel(0.0f);
+    emit audioEventRequested(QStringLiteral("purchase_success"), 0.85f);
     emit crashStateChanged();
     emit drivetrainChanged();
     qInfo() << "[VehicleRepair] Sandbox repair complete: HP=100.0% | Zones=(F:0 R:0 L:0 R:0)";
@@ -1830,17 +1831,25 @@ void VehicleController::applyBarrierDent() {
     m_impactShake = std::max(m_impactShake, 0.35f);
     m_vx *= 0.82f;
     m_vz *= 0.82f;
+    emit audioEventRequested(QStringLiteral("crash_scrape"), 0.65f);
     emit crashStateChanged();
     emit cockpitMotionChanged();
 }
 
 void VehicleController::applyTrainCrash() {
+    const float prevHp = m_health;
     m_health = std::max(0.0f, m_health - 45.0f * m_damageDifficultyScale);
     m_zoneDamage[0] = std::min(100.0f, m_zoneDamage[0] + 45.0f);
     m_impactShake = 1.0f;
     m_vignetteFlash = 1.0f;
     m_vx = -m_vx * 0.45f;
     m_vz = -m_vz * 0.45f;
+    emit audioEventRequested(QStringLiteral("crash_traffic"), 1.0f);
+    emit audioEventRequested(QStringLiteral("glass_shatter"), 0.95f);
+    if (prevHp > 0.0f && m_health <= 0.01f) {
+        emit audioEventRequested(QStringLiteral("engine_stall"), 1.0f);
+        emit vehicleDestroyed();
+    }
     emit crashStateChanged();
     emit cockpitMotionChanged();
     qInfo() << "[TrainCrash] Heavy collision with EMU train! HP=" << m_health;

@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QString>
 #include <QUrl>
+#include <QVector>
 
 class QSoundEffect;
 class VehicleController;
@@ -15,10 +16,12 @@ class InvasionDirector;
 class StorySlidePlayer;
 class CinematicPlayer;
 class IncidentPlayer;
+class DialogueSystem;
 
 class AudioManager : public QObject {
     Q_OBJECT
 
+    Q_PROPERTY(int masterVolume READ masterVolume WRITE setMasterVolume NOTIFY volumeChanged)
     Q_PROPERTY(int musicVolume READ musicVolume WRITE setMusicVolume NOTIFY volumeChanged)
     Q_PROPERTY(int sfxVolume READ sfxVolume WRITE setSfxVolume NOTIFY volumeChanged)
     Q_PROPERTY(bool muted READ isMuted WRITE setMuted NOTIFY volumeChanged)
@@ -37,6 +40,10 @@ public:
     void hookStorySlidePlayer(StorySlidePlayer *sp);
     void hookCinematicPlayer(CinematicPlayer *cp);
     void hookIncidentPlayer(IncidentPlayer *ip);
+    void hookDialogueSystem(DialogueSystem *ds);
+
+    int masterVolume() const { return m_masterVolume; }
+    void setMasterVolume(int vol);
 
     int musicVolume() const { return m_musicVolume; }
     void setMusicVolume(int vol);
@@ -62,6 +69,7 @@ public:
 
     // Vehicle engine, tire skid, and horn updates
     void updateVehicleAudio(float dt);
+    void updateCustomEngineAudio(float dt, float rpm, float speedKmh, float throttle, bool isBraking, bool isSkid, bool horn);
     void stopVehicleAudio();
 
 signals:
@@ -78,13 +86,16 @@ private:
     QUrl resolveAudioUrl(const QString &filename) const;
     void preloadSounds();
     QSoundEffect *getOrCreateSound(const QString &name);
-    void updateEngineLayers(float rpm, float speedKmh, float throttle, bool isBraking, bool isHandbrake, bool horn);
+    float effectiveMusicVol() const;
+    float effectiveSfxVol() const;
+    void updateEngineLayers(float rpm, float speedKmh, float throttle, bool isBraking, bool isSkid, bool horn);
 
     static AudioManager *s_instance;
 
     GameManager *m_gameMgr = nullptr;
     VehicleController *m_vehicle = nullptr;
 
+    int m_masterVolume = 85;
     int m_musicVolume = 75;
     int m_sfxVolume = 85;
     bool m_muted = false;
@@ -107,5 +118,7 @@ private:
     int m_lastGear = 1;
     float m_scrapeCooldown = 0.0f;
 
-    QMap<QString, QSoundEffect*> m_soundCache;
+    // Polyphonic sound pool per sound name
+    QMap<QString, QVector<QSoundEffect*>> m_soundPools;
+    QMap<QString, int> m_soundPoolIndices;
 };

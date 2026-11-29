@@ -1050,7 +1050,7 @@ void RaceRouteManager::updateSingleVehicleNav(RaceVehicle &v, int playerIdx, flo
     if (prs.lastCheckpointPassed < 3 && v.m_progress01 >= 0.25f * (prs.lastCheckpointPassed + 1)) {
         prs.lastCheckpointPassed++;
         if (AudioManager::instance()) {
-            AudioManager::instance()->playSound(QStringLiteral("lap_complete"), 0.90f);
+            AudioManager::instance()->playSound(QStringLiteral("checkpoint"), 0.95f);
         }
     }
 

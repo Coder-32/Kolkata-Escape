@@ -173,6 +173,7 @@ int main(int argc, char *argv[]) {
     audioManager.hookStorySlidePlayer(&slidePlayer);
     audioManager.hookCinematicPlayer(&cinematicPlayer);
     audioManager.hookIncidentPlayer(&incidentPlayer);
+    audioManager.hookDialogueSystem(&dialogueSystem);
 
     bool pendingForceRebake = false;
     QObject::connect(&gameManager, &GameManager::newIntroRequested, &gameManager, [&](bool forceRebake) {

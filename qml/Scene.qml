@@ -4369,10 +4369,14 @@ Window {
                 Button {
                     visible: missionSystem.upgradeUnlocked !== ""
                     text: "Go to Garage"
+                    onPressed: if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_select")
+                    onHoveredChanged: if (hovered && typeof audioManager !== "undefined") audioManager.playMenuSound("menu_move")
                     onClicked: missionSystem.openGarageFromComplete()
                 }
                 Button {
                     text: "Continue [Enter]"
+                    onPressed: if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_select")
+                    onHoveredChanged: if (hovered && typeof audioManager !== "undefined") audioManager.playMenuSound("menu_move")
                     onClicked: missionSystem.skipSequencePhase()
                 }
             }
@@ -4398,6 +4402,8 @@ Window {
             Text { text: missionSystem.failureReason; color: "#E2E8F0"; font.pixelSize: 13; font.family: "Consolas" }
             Button {
                 text: "Retry from checkpoint"
+                onPressed: if (typeof audioManager !== "undefined") audioManager.playMenuSound("game_resume")
+                onHoveredChanged: if (hovered && typeof audioManager !== "undefined") audioManager.playMenuSound("menu_move")
                 onClicked: gameManager.restartFromCheckpoint()
             }
         }

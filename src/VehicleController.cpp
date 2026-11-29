@@ -319,17 +319,28 @@ void VehicleController::cycleDriveMode() {
     else if (m_driveMode == ModeSport) m_driveMode = ModeTurbo;
     else m_driveMode = ModeCity;
 
+    if (m_driveMode == ModeTurbo) {
+        emit audioEventRequested(QStringLiteral("nitro_burst"), 0.75f);
+    } else {
+        emit audioEventRequested(QStringLiteral("gear_shift"), 0.85f);
+    }
+
     emit drivetrainChanged();
 }
 
 void VehicleController::toggleManualTransmission() {
     m_manualMode = !m_manualMode;
+    emit audioEventRequested(QStringLiteral("menu_select"), 0.80f);
     emit drivetrainChanged();
 }
 
 void VehicleController::shiftGear(int direction) {
     if (!m_manualMode) return;
+    const int oldGear = m_gear;
     m_gear = std::clamp(m_gear + direction, -1, 6);
+    if (m_gear != oldGear) {
+        emit audioEventRequested(QStringLiteral("gear_shift"), 0.85f);
+    }
     emit drivetrainChanged();
 }
 
@@ -1784,6 +1795,7 @@ void VehicleController::setCameraMode(int mode) {
         m_headYaw = 0.0f;
         m_headPitch = 0.0f;
         m_mouseIdleTimer = 0.0f;
+        emit audioEventRequested(QStringLiteral("menu_move"), 0.65f);
         qInfo() << "[VehicleController::setCameraMode] Emitting cameraModeChanged & cameraChanged. New mode:" << static_cast<int>(m_cameraMode);
         emit cameraModeChanged();
         emit cameraChanged();

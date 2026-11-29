@@ -170,12 +170,14 @@ Rectangle {
                         if (mouse.button === Qt.RightButton) {
                             draggingPan = false
                         } else if (mouse.button === Qt.LeftButton && setupRoot.raceMgr) {
+                            if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_select")
                             var e = setupRoot.panEast + (mouse.x - mapFrame.width * 0.5) / mapFrame.ppm
                             var n = setupRoot.panNorth - (mouse.y - mapFrame.height * 0.5) / mapFrame.ppm
                             setupRoot.raceMgr.selectStartPin(e, n)
                         }
                     }
                     onWheel: function(wheel) {
+                        if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_slider")
                         var factor = wheel.angleDelta.y > 0 ? 1.18 : 0.85
                         setupRoot.mapZoom = Math.max(0.65, Math.min(4.5, setupRoot.mapZoom * factor))
                         setupCanvas.requestPaint()

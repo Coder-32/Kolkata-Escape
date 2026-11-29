@@ -102,6 +102,8 @@ bool RaceManager::selectPreset(const QString &presetId) {
 }
 
 void RaceManager::spawnVehiclesAtStart() {
+    m_prevP1Nitro = false;
+    m_prevP2Nitro = false;
     const SpawnPose s1 = m_routeManager->p1Spawn();
     const SpawnPose s2 = m_routeManager->p2Spawn();
     m_p1->resetAtSpawn(s1.x, s1.y, s1.z, s1.yawDeg, m_config->nitroInitialAmount());
@@ -374,6 +376,14 @@ void RaceManager::tick(float dt) {
     m_physics.stepFrame(clampedDt, *m_p1, *m_p2, in0, in1, *m_config, m_collision,
                         &m_surfaceLookup, allowMove, contacts, fxBursts);
 
+    const bool p1Nitro = m_p1->nitroActive();
+    const bool p2Nitro = m_p2->nitroActive();
+    if ((p1Nitro && !m_prevP1Nitro) || (p2Nitro && !m_prevP2Nitro)) {
+        m_audio->playNitroBurst();
+    }
+    m_prevP1Nitro = p1Nitro;
+    m_prevP2Nitro = p2Nitro;
+
     if (AudioManager::instance()) {
         const float maxRpm = std::max(m_p1->rpm(), m_p2->rpm());
         const float maxSpd = std::max(std::abs(m_p1->speedKmh()), std::abs(m_p2->speedKmh()));
@@ -382,6 +392,9 @@ void RaceManager::tick(float dt) {
         const bool handbrake = in0.handbrake || in1.handbrake;
         const bool isSkid = handbrake || (braking && maxSpd > 35.0f) || (std::abs(m_p1->m_lateralG) > 0.75f) || (std::abs(m_p2->m_lateralG) > 0.75f);
         AudioManager::instance()->updateCustomEngineAudio(clampedDt, maxRpm, maxSpd, maxThrottle, braking, isSkid, false);
+        if (m_state == StateRacing) {
+            AudioManager::instance()->updateAmbientSoundscape(clampedDt);
+        }
     }
 
     if (!contacts.empty()) {

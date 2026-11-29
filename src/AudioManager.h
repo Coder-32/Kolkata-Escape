@@ -70,6 +70,7 @@ public:
     // Vehicle engine, tire skid, and horn updates
     void updateVehicleAudio(float dt);
     void updateCustomEngineAudio(float dt, float rpm, float speedKmh, float throttle, bool isBraking, bool isSkid, bool horn);
+    void updateAmbientSoundscape(float dt);
     void stopVehicleAudio();
 
 signals:
@@ -94,6 +95,7 @@ private:
 
     GameManager *m_gameMgr = nullptr;
     VehicleController *m_vehicle = nullptr;
+    InvasionDirector *m_invasionDirector = nullptr;
 
     int m_masterVolume = 85;
     int m_musicVolume = 75;
@@ -117,6 +119,8 @@ private:
     bool m_vehicleAudioStarted = false;
     int m_lastGear = 1;
     float m_scrapeCooldown = 0.0f;
+    float m_ambientSoundTimer = 0.0f;
+    float m_nextAmbientInterval = 14.0f;
 
     // Polyphonic sound pool per sound name
     QMap<QString, QVector<QSoundEffect*>> m_soundPools;

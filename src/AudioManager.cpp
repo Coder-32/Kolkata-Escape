@@ -279,6 +279,7 @@ void AudioManager::hookRailwaySystem(RailwaySystem *rs) {
 
 void AudioManager::hookInvasionDirector(InvasionDirector *id) {
     if (!id) return;
+    m_invasionDirector = id;
     connect(id, &InvasionDirector::audioCueRequested, this, [this](const QString &cue, float vol) {
         playCue(cue, vol);
     });
@@ -476,8 +477,16 @@ void AudioManager::onGameStateChanged() {
 
     case GameManager::ExploreMap:
     case GameManager::Playing:
-        playMusic(QStringLiteral("music_gameplay"));
-        playAmbience(QStringLiteral("ambient_city"));
+        if (m_currentMusicName == QStringLiteral("music_gameplay") && m_musicPlayer && m_musicPlayer->isPlaying()) {
+            m_musicPlayer->setVolume(effectiveMusicVol());
+        } else {
+            playMusic(QStringLiteral("music_gameplay"));
+        }
+        if (m_currentAmbienceName == QStringLiteral("ambient_city") && m_ambiencePlayer && m_ambiencePlayer->isPlaying()) {
+            m_ambiencePlayer->setVolume(effectiveSfxVol() * 0.55f);
+        } else {
+            playAmbience(QStringLiteral("ambient_city"));
+        }
         break;
 
     case GameManager::Paused:
@@ -562,9 +571,57 @@ void AudioManager::updateVehicleAudio(float dt) {
     const bool isSkid = (isHandbrake && speedKmh > 15.0f) || (isBraking && speedKmh > 38.0f) || (latSpd > 2.8f && speedKmh > 20.0f);
 
     updateEngineLayers(rpm, speedKmh, throttle, isBraking, isSkid, isHorn);
+    updateAmbientSoundscape(dt);
 
     if (m_scrapeCooldown > 0.0f) {
         m_scrapeCooldown -= dt;
+    }
+}
+
+void AudioManager::updateAmbientSoundscape(float dt) {
+    if (m_muted || m_sfxVolume <= 0 || m_masterVolume <= 0 || !m_gameMgr) return;
+    const int st = m_gameMgr->state();
+    if (st != GameManager::Playing && st != GameManager::ExploreMap) return;
+
+    m_ambientSoundTimer += dt;
+    if (m_ambientSoundTimer >= m_nextAmbientInterval) {
+        m_ambientSoundTimer = 0.0f;
+        m_nextAmbientInterval = 13.0f + static_cast<float>(rand() % 160) * 0.1f; // 13 to 29 seconds
+
+        const bool isStory = m_gameMgr->storyActive();
+        const int invasionIntensity = m_invasionDirector ? m_invasionDirector->intensity() : 0;
+
+        if (isStory && invasionIntensity >= 2) {
+            // Intense invasion ambience: distant explosions, sirens, tremors
+            int r = rand() % 3;
+            if (r == 0) {
+                playSound(QStringLiteral("sfx_distant_explosion"), 0.35f);
+            } else if (r == 1) {
+                playSound(QStringLiteral("sfx_siren"), 0.30f);
+            } else {
+                playSound(QStringLiteral("tremor"), 0.30f);
+            }
+        } else if (isStory) {
+            // Early story: distant siren, distant car horn, tremor
+            int r = rand() % 3;
+            if (r == 0) {
+                playSound(QStringLiteral("sfx_siren"), 0.25f);
+            } else if (r == 1) {
+                playSound(QStringLiteral("car_horn"), 0.20f);
+            } else {
+                playSound(QStringLiteral("birds"), 0.30f);
+            }
+        } else {
+            // ExploreMap / peaceful: birds chirping, distant car horn, crossing bell
+            int r = rand() % 3;
+            if (r == 0) {
+                playSound(QStringLiteral("birds"), 0.35f);
+            } else if (r == 1) {
+                playSound(QStringLiteral("car_horn"), 0.18f);
+            } else {
+                playSound(QStringLiteral("sfx_crossing_bell"), 0.22f);
+            }
+        }
     }
 }
 

@@ -1,4 +1,5 @@
 #include "RaceVehicle.h"
+#include "AudioManager.h"
 #include <cmath>
 
 namespace race {
@@ -121,6 +122,9 @@ void RaceVehicle::setCameraMode(int mode) {
     const int next = (mode == CameraHood) ? CameraHood : CameraChase;
     if (m_cameraMode != next) {
         m_cameraMode = next;
+        if (AudioManager::instance()) {
+            AudioManager::instance()->playMenuSound(QStringLiteral("menu_move"));
+        }
         emit cameraChanged();
     }
 }

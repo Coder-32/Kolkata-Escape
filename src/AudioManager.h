@@ -85,6 +85,7 @@ public slots:
 
 private:
     QUrl resolveAudioUrl(const QString &filename) const;
+    QString resolveVariation(const QString &baseName) const;
     void preloadSounds();
     QSoundEffect *getOrCreateSound(const QString &name);
     float effectiveMusicVol() const;

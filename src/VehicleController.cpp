@@ -1389,6 +1389,9 @@ void VehicleController::applyImpactDamageAndFX(const CollisionEvent &ev, float n
         else if (ev.type == QLatin1String("LampPost")) audioEvt = QStringLiteral("crash_lamppost");
         else if (ev.type == QLatin1String("Traffic")) audioEvt = QStringLiteral("crash_traffic");
         emit audioEventRequested(audioEvt, intensity);
+        if (ev.type == QLatin1String("Traffic") || intensity >= 0.28f) {
+            emit audioEventRequested(QStringLiteral("car_horn"), std::clamp(intensity * 1.15f, 0.40f, 1.0f));
+        }
         if (prevHp > 0.0f && m_health <= 0.01f) {
             emit audioEventRequested(QStringLiteral("engine_stall"), 1.0f);
             emit vehicleDestroyed();
@@ -1433,6 +1436,9 @@ void VehicleController::resolveBreakableProps(float dt) {
         m_vz *= 0.96f;
         shake(0.12f);
         emit audioEventRequested(QStringLiteral("crash_prop"), clampF(spdMs / 20.0f, 0.2f, 0.8f));
+        if (spdMs > 7.5f) {
+            emit audioEventRequested(QStringLiteral("car_horn"), 0.50f);
+        }
     }
 }
 
@@ -1858,6 +1864,7 @@ void VehicleController::applyTrainCrash() {
     m_vz = -m_vz * 0.45f;
     emit audioEventRequested(QStringLiteral("crash_traffic"), 1.0f);
     emit audioEventRequested(QStringLiteral("glass_shatter"), 0.95f);
+    emit audioEventRequested(QStringLiteral("car_horn"), 1.0f);
     if (prevHp > 0.0f && m_health <= 0.01f) {
         emit audioEventRequested(QStringLiteral("engine_stall"), 1.0f);
         emit vehicleDestroyed();

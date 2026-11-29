@@ -162,7 +162,6 @@ int main(int argc, char *argv[]) {
     IncidentPlayer incidentPlayer;
     incidentPlayer.initialize();
     incidentPlayer.loadTimeline(QStringLiteral(KOLKATA_DATA_DIR "/incident_timeline.json"));
-    incidentPlayer.validateCache();
 
     AudioManager audioManager;
     audioManager.initialize(&gameManager, &vehicleCtrl);
@@ -229,10 +228,14 @@ int main(int argc, char *argv[]) {
 
     QObject::connect(&missionSystem, &MissionSystem::missionChanged, &gameManager, &GameManager::autosaveCheckpoint);
 
-    vehicleCtrl.runDebugCollisionTest();
-    vehicleCtrl.runCameraTest(20.0f);
-    vehicleCtrl.runCockpitCameraTest();
-    vehicleCtrl.runElevationFlyoverTest();
+    if (app.arguments().contains(QStringLiteral("--test-vehicle")) ||
+        app.arguments().contains(QStringLiteral("--test-elevation")) ||
+        app.arguments().contains(QStringLiteral("--run-all-tests"))) {
+        vehicleCtrl.runDebugCollisionTest();
+        vehicleCtrl.runCameraTest(20.0f);
+        vehicleCtrl.runCockpitCameraTest();
+        vehicleCtrl.runElevationFlyoverTest();
+    }
     vehicleCtrl.repairVehicle();
     vehicleCtrl.resetToRoad();
 

@@ -108,67 +108,35 @@ QUrl AudioManager::resolveAudioUrl(const QString &filename) const {
     return QUrl(qrcPath);
 }
 
+QString AudioManager::resolveVariation(const QString &baseName) const {
+    static const QMap<QString, QStringList> variations = {
+        { QStringLiteral("car_horn"), { QStringLiteral("car_horn"), QStringLiteral("car_horn_1"), QStringLiteral("car_horn_2"), QStringLiteral("car_horn_3") } },
+        { QStringLiteral("crash_traffic"), { QStringLiteral("crash_traffic"), QStringLiteral("crash_traffic_1"), QStringLiteral("crash_traffic_2") } },
+        { QStringLiteral("crash_scrape"), { QStringLiteral("crash_scrape"), QStringLiteral("crash_scrape_1"), QStringLiteral("crash_scrape_2") } },
+        { QStringLiteral("gear_shift"), { QStringLiteral("gear_shift"), QStringLiteral("gear_shift_1"), QStringLiteral("gear_shift_2") } },
+        { QStringLiteral("checkpoint"), { QStringLiteral("checkpoint"), QStringLiteral("checkpoint_1") } },
+    };
+
+    auto it = variations.find(baseName);
+    if (it != variations.end() && !it.value().isEmpty()) {
+        int idx = rand() % it.value().size();
+        return it.value()[idx];
+    }
+    return baseName;
+}
+
 void AudioManager::preloadSounds() {
-    const QStringList allSounds = {
-        // Menu & UI
+    // Fast startup: only preload immediate UI/Menu sound effects
+    const QStringList immediateSounds = {
         QStringLiteral("menu_move"),
         QStringLiteral("menu_select"),
         QStringLiteral("menu_back"),
         QStringLiteral("menu_slider"),
         QStringLiteral("game_pause"),
         QStringLiteral("game_resume"),
-        QStringLiteral("game_over"),
-
-        // Checkpoints & Laps
-        QStringLiteral("checkpoint"),
-        QStringLiteral("lap_complete"),
-        QStringLiteral("sfx_step_complete"),
-        QStringLiteral("sfx_pickup_arrived"),
-        QStringLiteral("race_finish"),
-
-        // Collisions
-        QStringLiteral("crash_building"),
-        QStringLiteral("crash_tree"),
-        QStringLiteral("crash_lamppost"),
-        QStringLiteral("crash_traffic"),
-        QStringLiteral("crash_scrape"),
-        QStringLiteral("crash_landing"),
-        QStringLiteral("crash_prop"),
-        QStringLiteral("glass_shatter"),
-
-        // Vehicle
-        QStringLiteral("gear_shift"),
-        QStringLiteral("engine_stall"),
-        QStringLiteral("nitro_burst"),
-        QStringLiteral("car_horn"),
-        QStringLiteral("tire_skid"),
-
-        // Race mode & Pickups
-        QStringLiteral("coin_pickup"),
-        QStringLiteral("purchase_success"),
-        QStringLiteral("insufficient_coins"),
-        QStringLiteral("countdown_beep"),
-        QStringLiteral("countdown_go"),
-        QStringLiteral("emp_pulse"),
-        QStringLiteral("emp_counter"),
-
-        // World & Ambience
-        QStringLiteral("sfx_crossing_bell"),
-        QStringLiteral("sfx_train_horn"),
-        QStringLiteral("sfx_train_brake_squeal"),
-        QStringLiteral("sfx_train_door_beep"),
-        QStringLiteral("sfx_train_door_chime"),
-        QStringLiteral("sfx_distant_explosion"),
-        QStringLiteral("sfx_siren"),
-        QStringLiteral("birds"),
-        QStringLiteral("phone_ring"),
-        QStringLiteral("portal_open"),
-        QStringLiteral("ship_pass"),
-        QStringLiteral("shockwave"),
-        QStringLiteral("tremor")
     };
 
-    for (const QString &snd : allSounds) {
+    for (const QString &snd : immediateSounds) {
         getOrCreateSound(snd);
     }
 }
@@ -176,24 +144,33 @@ void AudioManager::preloadSounds() {
 QSoundEffect *AudioManager::getOrCreateSound(const QString &name) {
     auto it = m_soundPools.find(name);
     if (it != m_soundPools.end() && !it.value().isEmpty()) {
+        auto &pool = it.value();
+        for (auto *eff : pool) {
+            if (!eff->isPlaying()) {
+                return eff;
+            }
+        }
+        if (pool.size() < 3) {
+            auto *extra = new QSoundEffect(this);
+            extra->setSource(resolveAudioUrl(name));
+            pool.append(extra);
+            return extra;
+        }
         int &idx = m_soundPoolIndices[name];
-        QSoundEffect *eff = it.value()[idx];
-        idx = (idx + 1) % it.value().size();
+        QSoundEffect *eff = pool[idx];
+        idx = (idx + 1) % pool.size();
         return eff;
     }
 
     QUrl url = resolveAudioUrl(name);
-    const int poolSize = 3;
     QVector<QSoundEffect*> pool;
-    pool.reserve(poolSize);
-    for (int i = 0; i < poolSize; ++i) {
-        auto *eff = new QSoundEffect(this);
-        eff->setSource(url);
-        pool.append(eff);
-    }
+    auto *eff = new QSoundEffect(this);
+    eff->setSource(url);
+    pool.append(eff);
+
     m_soundPools.insert(name, pool);
-    m_soundPoolIndices.insert(name, 1);
-    return pool[0];
+    m_soundPoolIndices.insert(name, 0);
+    return eff;
 }
 
 float AudioManager::effectiveMusicVol() const {
@@ -363,7 +340,8 @@ void AudioManager::setMuted(bool mute) {
 void AudioManager::playSound(const QString &name, float intensity) {
     if (m_muted || m_sfxVolume <= 0 || m_masterVolume <= 0) return;
 
-    QSoundEffect *effect = getOrCreateSound(name);
+    const QString chosenName = resolveVariation(name);
+    QSoundEffect *effect = getOrCreateSound(chosenName);
     if (!effect) return;
 
     const float effVol = std::clamp(effectiveSfxVol() * intensity, 0.01f, 1.0f);

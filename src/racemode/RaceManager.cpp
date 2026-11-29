@@ -411,8 +411,14 @@ void RaceManager::tick(float dt) {
             AudioManager::instance()->playSound(QStringLiteral("crash_lamppost"), std::clamp(maxRel / 90.0f, 0.2f, 1.0f));
         } else if (maxRel > 18.0f) {
             m_audio->playCollisionHit(std::clamp(maxRel / 110.0f, 0.1f, 1.0f));
+            if (AudioManager::instance()) {
+                AudioManager::instance()->playSound(QStringLiteral("car_horn"), std::clamp(maxRel / 90.0f, 0.40f, 1.0f));
+            }
         } else if (maxRel > 6.0f && AudioManager::instance()) {
             AudioManager::instance()->playSound(QStringLiteral("crash_scrape"), std::clamp(maxRel / 25.0f, 0.1f, 0.5f));
+            if (maxRel > 12.0f && AudioManager::instance()) {
+                AudioManager::instance()->playSound(QStringLiteral("car_horn"), 0.45f);
+            }
         }
     }
 

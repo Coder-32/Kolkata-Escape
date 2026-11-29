@@ -4597,10 +4597,14 @@ Window {
                 Button {
                     visible: missionSystem.upgradeUnlocked !== ""
                     text: "Go to Garage"
+                    onPressed: if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_select")
+                    onHoveredChanged: if (hovered && typeof audioManager !== "undefined") audioManager.playMenuSound("menu_move")
                     onClicked: missionSystem.openGarageFromComplete()
                 }
                 Button {
                     text: "Continue [Enter]"
+                    onPressed: if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_select")
+                    onHoveredChanged: if (hovered && typeof audioManager !== "undefined") audioManager.playMenuSound("menu_move")
                     onClicked: missionSystem.skipSequencePhase()
                 }
             }
@@ -4626,6 +4630,8 @@ Window {
             Text { text: missionSystem.failureReason; color: "#E2E8F0"; font.pixelSize: 13; font.family: "Consolas" }
             Button {
                 text: "Retry from checkpoint"
+                onPressed: if (typeof audioManager !== "undefined") audioManager.playMenuSound("game_resume")
+                onHoveredChanged: if (hovered && typeof audioManager !== "undefined") audioManager.playMenuSound("menu_move")
                 onClicked: gameManager.restartFromCheckpoint()
             }
         }
@@ -5055,7 +5061,14 @@ Window {
                         width: modelData < 0 ? 38 : 24; height: 22; radius: 4
                         color: (invasionDirector && invasionDirector.manualIntensity === modelData) ? "#F97316" : "#1E293B"
                         Text { anchors.centerIn: parent; text: modelData < 0 ? "Auto" : modelData; color: "#F8FAFC"; font.pixelSize: 10; font.bold: true }
-                        MouseArea { anchors.fill: parent; onClicked: { if (invasionDirector) invasionDirector.setManualIntensity(modelData); root.ensureGameFocus() } }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: {
+                                if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_select")
+                                if (invasionDirector) invasionDirector.setManualIntensity(modelData)
+                                root.ensureGameFocus()
+                            }
+                        }
                     }
                 }
             }
@@ -5064,24 +5077,52 @@ Window {
                 Rectangle {
                     width: 82; height: 24; radius: 4; color: "#0369A1"
                     Text { anchors.centerIn: parent; text: "Trigger Sky"; color: "#FFFFFF"; font.pixelSize: 10; font.bold: true }
-                    MouseArea { anchors.fill: parent; onClicked: { if (invasionDirector) invasionDirector.triggerSkyLayer(); root.ensureGameFocus() } }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: {
+                            if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_select")
+                            if (invasionDirector) invasionDirector.triggerSkyLayer()
+                            root.ensureGameFocus()
+                        }
+                    }
                 }
                 Rectangle {
                     width: 82; height: 24; radius: 4; color: "#B45309"
                     Text { anchors.centerIn: parent; text: "Trigger Mid"; color: "#FFFFFF"; font.pixelSize: 10; font.bold: true }
-                    MouseArea { anchors.fill: parent; onClicked: { if (invasionDirector) invasionDirector.triggerMidLayer(); root.ensureGameFocus() } }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: {
+                            if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_select")
+                            if (invasionDirector) invasionDirector.triggerMidLayer()
+                            root.ensureGameFocus()
+                        }
+                    }
                 }
                 Rectangle {
                     width: 86; height: 24; radius: 4; color: "#B91C1C"
                     Text { anchors.centerIn: parent; text: "Trigger Near"; color: "#FFFFFF"; font.pixelSize: 10; font.bold: true }
-                    MouseArea { anchors.fill: parent; onClicked: { if (invasionDirector) invasionDirector.triggerNearLayer(); root.ensureGameFocus() } }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: {
+                            if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_select")
+                            if (invasionDirector) invasionDirector.triggerNearLayer()
+                            root.ensureGameFocus()
+                        }
+                    }
                 }
             }
             Rectangle {
                 width: 190; height: 24; radius: 4
                 color: (invasionDirector && invasionDirector.debugEnableInExplore) ? "#15803D" : "#334155"
                 Text { anchors.centerIn: parent; text: "ExploreMap Director: " + ((invasionDirector && invasionDirector.debugEnableInExplore) ? "ON" : "OFF"); color: "#FFFFFF"; font.pixelSize: 10; font.bold: true }
-                MouseArea { anchors.fill: parent; onClicked: { if (invasionDirector) invasionDirector.setDebugEnableInExplore(!invasionDirector.debugEnableInExplore); root.ensureGameFocus() } }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: {
+                        if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_select")
+                        if (invasionDirector) invasionDirector.setDebugEnableInExplore(!invasionDirector.debugEnableInExplore)
+                        root.ensureGameFocus()
+                    }
+                }
             }
         }
     }
@@ -5321,7 +5362,15 @@ Window {
                         color: root.carViewerDisplayMode === 1 ? "#2563EB" : "#1E293B"
                         border.color: root.carViewerDisplayMode === 1 ? "#60A5FA" : "#475569"
                         Text { anchors.centerIn: parent; text: "1: Normal"; color: "#FFFFFF"; font.pixelSize: 11; font.bold: true }
-                        MouseArea { anchors.fill: parent; onClicked: root.carViewerDisplayMode = 1 }
+                        MouseArea {
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onEntered: if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_move")
+                            onClicked: {
+                                if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_select")
+                                root.carViewerDisplayMode = 1
+                            }
+                        }
                     }
 
                     // Button 2: Wireframe
@@ -5330,7 +5379,15 @@ Window {
                         color: root.carViewerDisplayMode === 2 ? "#2563EB" : "#1E293B"
                         border.color: root.carViewerDisplayMode === 2 ? "#60A5FA" : "#475569"
                         Text { anchors.centerIn: parent; text: "2: Wireframe"; color: "#FFFFFF"; font.pixelSize: 11; font.bold: true }
-                        MouseArea { anchors.fill: parent; onClicked: root.carViewerDisplayMode = 2 }
+                        MouseArea {
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onEntered: if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_move")
+                            onClicked: {
+                                if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_select")
+                                root.carViewerDisplayMode = 2
+                            }
+                        }
                     }
 
                     // Button 3: Part Colors
@@ -5339,7 +5396,15 @@ Window {
                         color: root.carViewerDisplayMode === 3 ? "#2563EB" : "#1E293B"
                         border.color: root.carViewerDisplayMode === 3 ? "#60A5FA" : "#475569"
                         Text { anchors.centerIn: parent; text: "3: Part Colors"; color: "#FFFFFF"; font.pixelSize: 11; font.bold: true }
-                        MouseArea { anchors.fill: parent; onClicked: root.carViewerDisplayMode = 3 }
+                        MouseArea {
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onEntered: if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_move")
+                            onClicked: {
+                                if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_select")
+                                root.carViewerDisplayMode = 3
+                            }
+                        }
                     }
 
                     // Button 4: Arrows & Names
@@ -5348,7 +5413,15 @@ Window {
                         color: root.carViewerDisplayMode === 4 ? "#2563EB" : "#1E293B"
                         border.color: root.carViewerDisplayMode === 4 ? "#60A5FA" : "#475569"
                         Text { anchors.centerIn: parent; text: "4: Part Names"; color: "#FFFFFF"; font.pixelSize: 11; font.bold: true }
-                        MouseArea { anchors.fill: parent; onClicked: root.carViewerDisplayMode = 4 }
+                        MouseArea {
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onEntered: if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_move")
+                            onClicked: {
+                                if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_select")
+                                root.carViewerDisplayMode = 4
+                            }
+                        }
                     }
 
                     // Button 5: Cockpit Eye (Key 5)
@@ -5357,7 +5430,15 @@ Window {
                         color: root.carViewerDisplayMode === 5 ? "#2563EB" : "#1E293B"
                         border.color: root.carViewerDisplayMode === 5 ? "#60A5FA" : "#475569"
                         Text { anchors.centerIn: parent; text: "5: Cockpit Eye"; color: "#FFFFFF"; font.pixelSize: 11; font.bold: true }
-                        MouseArea { anchors.fill: parent; onClicked: root.carViewerDisplayMode = 5 }
+                        MouseArea {
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onEntered: if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_move")
+                            onClicked: {
+                                if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_select")
+                                root.carViewerDisplayMode = 5
+                            }
+                        }
                     }
 
                     // Button 6: Cockpit Orbit (Key 6)
@@ -5366,7 +5447,15 @@ Window {
                         color: root.carViewerDisplayMode === 6 ? "#2563EB" : "#1E293B"
                         border.color: root.carViewerDisplayMode === 6 ? "#60A5FA" : "#475569"
                         Text { anchors.centerIn: parent; text: "6: Cockpit Orbit"; color: "#FFFFFF"; font.pixelSize: 11; font.bold: true }
-                        MouseArea { anchors.fill: parent; onClicked: root.carViewerDisplayMode = 6 }
+                        MouseArea {
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onEntered: if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_move")
+                            onClicked: {
+                                if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_select")
+                                root.carViewerDisplayMode = 6
+                            }
+                        }
                     }
 
                     // Button Esc: Exit
@@ -5374,7 +5463,15 @@ Window {
                         width: 80; height: 30; radius: 5
                         color: "#DC2626"
                         Text { anchors.centerIn: parent; text: "Esc: Exit"; color: "#FFFFFF"; font.pixelSize: 11; font.bold: true }
-                        MouseArea { anchors.fill: parent; onClicked: root.carViewerMode = false }
+                        MouseArea {
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onEntered: if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_move")
+                            onClicked: {
+                                if (typeof audioManager !== "undefined") audioManager.playMenuSound("menu_back")
+                                root.carViewerMode = false
+                            }
+                        }
                     }
                 }
             }

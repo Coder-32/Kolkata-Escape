@@ -10,16 +10,21 @@ Item {
     focus: false
 
     component MenuBtn : Button {
+        property string soundType: "menu_select"
         focusPolicy: Qt.NoFocus
         focus: false
+        onPressed: if (menuRoot.gameMgr) menuRoot.gameMgr.emitMenuSound(soundType)
+        onHoveredChanged: if (hovered && menuRoot.gameMgr) menuRoot.gameMgr.emitMenuSound("menu_move")
     }
     component MenuSlider : Slider {
         focusPolicy: Qt.NoFocus
         focus: false
+        onPositionChanged: if (pressed && menuRoot.gameMgr) menuRoot.gameMgr.emitMenuSound("menu_slider")
     }
     component MenuCheckBox : CheckBox {
         focusPolicy: Qt.NoFocus
         focus: false
+        onCheckStateChanged: if (menuRoot.gameMgr) menuRoot.gameMgr.emitMenuSound("menu_select")
     }
 
     required property var gameMgr
@@ -102,6 +107,7 @@ Item {
             }
         }
         if (key === Qt.Key_Escape) {
+            gameMgr.emitMenuSound("menu_back")
             if (subScreen === "controls") { subScreen = "settings"; return true }
             if (subScreen === "settings") {
                 subScreen = "main"
@@ -446,6 +452,7 @@ Item {
                             enabled: modelData.exists
                             hoverEnabled: true
                             cursorShape: modelData.exists ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onEntered: if (modelData.exists && menuRoot.gameMgr) menuRoot.gameMgr.emitMenuSound("menu_move")
                             onClicked: {
                                 menuRoot.gameMgr.emitMenuSound("menu_select")
                                 menuRoot.gameMgr.continueSlot(modelData.slot)
@@ -466,6 +473,7 @@ Item {
                     }
                     MenuBtn {
                         text: "Back"
+                        soundType: "menu_back"
                         onClicked: menuRoot.subScreen = "main"
                     }
                 }
@@ -509,6 +517,7 @@ Item {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
+                            onEntered: if (menuRoot.gameMgr) menuRoot.gameMgr.emitMenuSound("menu_move")
                             onClicked: {
                                 menuRoot.gameMgr.emitMenuSound("menu_select")
                                 menuRoot.pendingSlot = modelData.slot
@@ -549,6 +558,7 @@ Item {
                         }
                         MenuBtn {
                             text: "Cancel"
+                            soundType: "menu_back"
                             onClicked: menuRoot.showOverwriteConfirm = false
                         }
                     }
@@ -556,6 +566,7 @@ Item {
 
                 MenuBtn {
                     text: "Back"
+                    soundType: "menu_back"
                     onClicked: { menuRoot.showOverwriteConfirm = false; menuRoot.subScreen = "story" }
                 }
             }
@@ -606,6 +617,7 @@ Item {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
+                            onEntered: if (menuRoot.gameMgr) menuRoot.gameMgr.emitMenuSound("menu_move")
                             onClicked: {
                                 menuRoot.gameMgr.emitMenuSound("menu_select")
                                 menuRoot.subScreen = "main"
@@ -617,6 +629,7 @@ Item {
 
                 MenuBtn {
                     text: "Back"
+                    soundType: "menu_back"
                     onClicked: menuRoot.subScreen = "new_slot"
                 }
             }
@@ -678,6 +691,7 @@ Item {
                     }
                     MouseArea {
                         id: expMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onEntered: if (menuRoot.gameMgr) menuRoot.gameMgr.emitMenuSound("menu_move")
                         onClicked: {
                             menuRoot.gameMgr.emitMenuSound("menu_select")
                             menuRoot.subScreen = "main"
@@ -686,7 +700,7 @@ Item {
                     }
                 }
             }
-            MenuBtn { text: "Back"; onClicked: menuRoot.subScreen = "main" }
+            MenuBtn { text: "Back"; soundType: "menu_back"; onClicked: menuRoot.subScreen = "main" }
         }
     }
 
@@ -1207,11 +1221,12 @@ Item {
                     font.family: "Consolas"
                 }
 
-                MenuBtn { width: 340; text: "Resume"; onClicked: menuRoot.gameMgr.resumeGame() }
-                MenuBtn { width: 340; text: "Restart from Checkpoint"; onClicked: menuRoot.gameMgr.restartFromCheckpoint() }
+                MenuBtn { width: 340; text: "Resume"; soundType: "game_resume"; onClicked: menuRoot.gameMgr.resumeGame() }
+                MenuBtn { width: 340; text: "Restart from Checkpoint"; soundType: "game_resume"; onClicked: menuRoot.gameMgr.restartFromCheckpoint() }
                 MenuBtn {
                     width: 340
                     text: "Save"
+                    soundType: "purchase_success"
                     enabled: menuRoot.gameMgr && menuRoot.gameMgr.storyActive
                     onClicked: menuRoot.gameMgr.saveCurrentSlot()
                 }
@@ -1219,6 +1234,7 @@ Item {
                 MenuBtn {
                     width: 340
                     text: "Back to Main Menu"
+                    soundType: "menu_back"
                     onClicked: menuRoot.showExitConfirm = true
                 }
 
@@ -1227,8 +1243,8 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 10
                     Text { anchors.verticalCenter: parent.verticalCenter; text: "Exit to menu?"; color: "#FCA5A5"; font.family: "Consolas" }
-                    MenuBtn { text: "Yes"; onClicked: { menuRoot.showExitConfirm = false; menuRoot.gameMgr.returnToMainMenu() } }
-                    MenuBtn { text: "No"; onClicked: menuRoot.showExitConfirm = false }
+                    MenuBtn { text: "Yes"; soundType: "menu_back"; onClicked: { menuRoot.showExitConfirm = false; menuRoot.gameMgr.returnToMainMenu() } }
+                    MenuBtn { text: "No"; soundType: "menu_back"; onClicked: menuRoot.showExitConfirm = false }
                 }
             }
         }
@@ -1280,16 +1296,16 @@ Item {
                 MenuBtn {
                     width: 360
                     text: "Retry from checkpoint"
+                    soundType: "game_resume"
                     onClicked: {
-                        menuRoot.gameMgr.emitMenuSound("menu_select")
                         menuRoot.gameMgr.restartFromCheckpoint()
                     }
                 }
                 MenuBtn {
                     width: 360
                     text: "Main menu"
+                    soundType: "menu_back"
                     onClicked: {
-                        menuRoot.gameMgr.emitMenuSound("menu_select")
                         menuRoot.gameMgr.returnToMainMenu()
                     }
                 }
@@ -1396,7 +1412,7 @@ Item {
                         menuRoot.gameMgr.replayIntroCinematic()
                     }
                 }
-                MenuBtn { text: "Back"; onClicked: menuRoot.subScreen = "main" }
+                MenuBtn { text: "Back"; soundType: "menu_back"; onClicked: menuRoot.subScreen = "main" }
             }
         }
 
@@ -1421,7 +1437,7 @@ Item {
                 lineHeight: 1.45
                 font.family: "Consolas"
             }
-            MenuBtn { text: "Back"; onClicked: menuRoot.subScreen = "settings" }
+            MenuBtn { text: "Back"; soundType: "menu_back"; onClicked: menuRoot.subScreen = "settings" }
         }
     }
 }

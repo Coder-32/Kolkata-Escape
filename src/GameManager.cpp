@@ -519,6 +519,7 @@ void GameManager::resumeGame() {
     if (m_state == Paused) {
         m_state = m_prePauseState;
         emit stateChanged();
+        emit menuSoundRequested(QStringLiteral("game_resume"));
     }
 }
 
@@ -528,6 +529,7 @@ void GameManager::triggerGameOver(const QString &reason) {
     if (m_vehicle) m_vehicle->resetInputs();
     m_state = GameOver;
     emit stateChanged();
+    emit menuSoundRequested(QStringLiteral("game_over"));
     qWarning() << "[GameManager] GAME OVER:" << m_gameOverReason;
 }
 

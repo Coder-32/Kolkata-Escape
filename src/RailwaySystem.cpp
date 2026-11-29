@@ -1032,6 +1032,7 @@ void RailwaySystem::toggleCrossingTest() {
         if (lc.shouldClose && !lc.bellFired) {
             lc.bellFired = true;
             qInfo() << "[AudioHook] Triggered 'sfx_crossing_bell' at crossing" << lc.id << lc.roadName;
+            emit audioCueRequested(QStringLiteral("sfx_crossing_bell"));
         }
         if (!lc.shouldClose) lc.bellFired = false;
     }
@@ -1201,6 +1202,7 @@ void RailwaySystem::updateTrains(float dt, const QVector3D &carPos) {
             if (!tr.stoppedOnce && distToStop <= reqBrakeDist + 2.0f && distToStop > 0.0f) {
                 tr.phase = TrainBraking;
                 qInfo() << "[AudioHook] Triggered 'sfx_train_brake_squeal' for" << tr.trainNo;
+                emit audioCueRequested(QStringLiteral("sfx_train_brake_squeal"));
                 m_paAnnouncementText = QStringLiteral("যাত্রীসাধারণের দৃষ্টি আকর্ষণ করছি: %1 %2 লোকাল ১নং প্ল্যাটফর্মে আসছে / Attention: %1 %2 EMU arriving")
                                            .arg(tr.trainNo, tr.destination);
                 m_paTimer = 6.0f;
@@ -1215,6 +1217,7 @@ void RailwaySystem::updateTrains(float dt, const QVector3D &carPos) {
                 if (!tr.doorChimeFired) {
                     tr.doorChimeFired = true;
                     qInfo() << "[AudioHook] Triggered 'sfx_train_door_chime' (open) for" << tr.trainNo;
+                    emit audioCueRequested(QStringLiteral("sfx_train_door_chime"));
                 }
             } else {
                 const float decel = (tr.speedMs * tr.speedMs) / std::max(1.0f, 2.0f * distToStop);
@@ -1228,6 +1231,8 @@ void RailwaySystem::updateTrains(float dt, const QVector3D &carPos) {
                 if (!tr.hornFired) {
                     tr.hornFired = true;
                     qInfo() << "[AudioHook] Triggered 'sfx_train_door_beep' & 'sfx_train_horn' for" << tr.trainNo;
+                    emit audioCueRequested(QStringLiteral("sfx_train_door_beep"));
+                    emit audioCueRequested(QStringLiteral("sfx_train_horn"));
                 }
             }
             if (tr.dwellTimer <= 0.0f && !m_tracksBlocked) {
@@ -1444,6 +1449,7 @@ void RailwaySystem::tick(float dt, const QVector3D &carPos) {
         if (wantClose && !lc.bellFired) {
             lc.bellFired = true;
             qInfo() << "[AudioHook] Triggered 'sfx_crossing_bell' at crossing" << lc.id << lc.roadName;
+            emit audioCueRequested(QStringLiteral("sfx_crossing_bell"));
         } else if (!wantClose) {
             lc.bellFired = false;
         }

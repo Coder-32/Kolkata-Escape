@@ -255,6 +255,7 @@ public:
 signals:
     void stateChanged();
     void liveUpdated();
+    void audioCueRequested(const QString &cueName, float volume = 1.0f);
 
 private:
     void loadScheduleJson();

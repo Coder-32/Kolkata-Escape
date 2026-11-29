@@ -29,12 +29,7 @@
 #include "InvasionDirector.h"
 #include "DamageStateSystem.h"
 #include "Act0System.h"
-#include "NavigationSystem.h"
-#include "PlayerCharacter.h"
-#include "NpcSystem.h"
-#include "NpcTaskSystem.h"
-#include <QElapsedTimer>
-#include <cmath>
+#include "AudioManager.h"
 #ifdef ENABLE_RACE_MODE
 #include "RaceManager.h"
 #include <QtQml/QQmlExtensionPlugin>
@@ -180,7 +175,17 @@ int main(int argc, char *argv[]) {
     IncidentPlayer incidentPlayer;
     incidentPlayer.initialize();
     incidentPlayer.loadTimeline(QStringLiteral(KOLKATA_DATA_DIR "/incident_timeline.json"));
-    incidentPlayer.validateCache();
+
+    AudioManager audioManager;
+    audioManager.initialize(&gameManager, &vehicleCtrl);
+    audioManager.hookCheckpointSystem(&checkpointSystem);
+    audioManager.hookMissionSystem(&missionSystem);
+    audioManager.hookRailwaySystem(&railwaySystem);
+    audioManager.hookInvasionDirector(&invasionDirector);
+    audioManager.hookStorySlidePlayer(&slidePlayer);
+    audioManager.hookCinematicPlayer(&cinematicPlayer);
+    audioManager.hookIncidentPlayer(&incidentPlayer);
+    audioManager.hookDialogueSystem(&dialogueSystem);
 
     bool pendingForceRebake = false;
     QObject::connect(&gameManager, &GameManager::newIntroRequested, &gameManager, [&](bool forceRebake) {
@@ -236,10 +241,14 @@ int main(int argc, char *argv[]) {
 
     QObject::connect(&missionSystem, &MissionSystem::missionChanged, &gameManager, &GameManager::autosaveCheckpoint);
 
-    vehicleCtrl.runDebugCollisionTest();
-    vehicleCtrl.runCameraTest(20.0f);
-    vehicleCtrl.runCockpitCameraTest();
-    vehicleCtrl.runElevationFlyoverTest();
+    if (app.arguments().contains(QStringLiteral("--test-vehicle")) ||
+        app.arguments().contains(QStringLiteral("--test-elevation")) ||
+        app.arguments().contains(QStringLiteral("--run-all-tests"))) {
+        vehicleCtrl.runDebugCollisionTest();
+        vehicleCtrl.runCameraTest(20.0f);
+        vehicleCtrl.runCockpitCameraTest();
+        vehicleCtrl.runElevationFlyoverTest();
+    }
     vehicleCtrl.repairVehicle();
     vehicleCtrl.resetToRoad();
 
@@ -275,10 +284,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("invasionDirector", &invasionDirector);
     engine.rootContext()->setContextProperty("damageState", &damageState);
     engine.rootContext()->setContextProperty("act0System", &act0System);
-    engine.rootContext()->setContextProperty("navSystem", &navSystem);
-    engine.rootContext()->setContextProperty("playerChar", &playerChar);
-    engine.rootContext()->setContextProperty("npcSystem", &npcSystem);
-    engine.rootContext()->setContextProperty("npcTaskSystem", &npcTaskSystem);
+    engine.rootContext()->setContextProperty("audioManager", &audioManager);
 #ifdef ENABLE_RACE_MODE
     race::RaceManager raceManager;
     raceManager.initialize(&loader, &streetFurniture);

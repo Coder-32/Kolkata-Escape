@@ -7,13 +7,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 if(MSVC)
     add_compile_options(/bigobj)
-elseif(MINGW OR CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+elseif(MINGW)
     add_compile_options(-Wa,-mbig-obj)
 endif()
 
 # Find Qt 6 (compatible with Qt 6.5 LTS up through Qt 6.12+)
-find_package(Qt6 REQUIRED COMPONENTS Widgets Quick Quick3D)
-find_package(Qt6 QUIET COMPONENTS Multimedia)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Quick Quick3D Multimedia)
 
 option(ENABLE_RACE_MODE "Enable local split-screen racing mode" ON)
 
@@ -92,14 +91,8 @@ qt_add_executable(KolkataEscape
     src/CollisionDebugGeometry.cpp
     src/VehicleController.h
     src/VehicleController.cpp
-    src/NavigationSystem.h
-    src/NavigationSystem.cpp
-    src/PlayerCharacter.h
-    src/PlayerCharacter.cpp
-    src/NpcSystem.h
-    src/NpcSystem.cpp
-    src/NpcTaskSystem.h
-    src/NpcTaskSystem.cpp
+    src/AudioManager.h
+    src/AudioManager.cpp
 )
 
 set_source_files_properties(qml/Scene.qml PROPERTIES
@@ -170,12 +163,25 @@ target_include_directories(KolkataEscape PRIVATE
 target_compile_definitions(KolkataEscape PRIVATE
     KOLKATA_DATA_DIR="${CMAKE_SOURCE_DIR}/data"
     KOLKATA_CACHE_DIR="${CMAKE_SOURCE_DIR}/cache"
+    KOLKATA_ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets"
 )
 
 target_link_libraries(KolkataEscape PRIVATE
     Qt6::Quick
     Qt6::Quick3D
     Qt6::Widgets
+    Qt6::Multimedia
+)
+
+set_target_properties(KolkataEscape PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+)
+
+add_custom_command(TARGET KolkataEscape POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        ${CMAKE_SOURCE_DIR}/assets
+        $<TARGET_FILE_DIR:KolkataEscape>/assets
+    COMMENT "Deploying assets next to executable"
 )
 
 if(ENABLE_RACE_MODE)

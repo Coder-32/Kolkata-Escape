@@ -46,6 +46,8 @@ Item {
         "Then the sky splits. Portals open over the city, ships pour through, and the ground begins to break. " +
         "You have a car, a city that is coming apart, and people who need you. Rescue them. Find the way out. Escape the city."
 
+    readonly property bool raceEnabled: typeof raceManager !== "undefined" && raceManager !== null
+    readonly property bool inRaceMode: raceEnabled && raceManager.active
     readonly property int gameState: gameMgr ? gameMgr.state : 0
     readonly property int introPhase: gameMgr ? gameMgr.introPhase : 0
     readonly property bool inMenu: gameState === 0
@@ -55,7 +57,7 @@ Item {
     readonly property bool inBriefing: gameState === 2 && introPhase === 3
     readonly property bool inPaused: gameState === 4
     readonly property bool inGameOver: gameState === 7
-    readonly property bool blocksGameplay: (inMenu || inSlides || inBaking || inIncident || inBriefing || inPaused || inGameOver) && !galleryMode && !carViewerMode
+    readonly property bool blocksGameplay: (inMenu || inSlides || inBaking || inIncident || inBriefing || inPaused || inGameOver) && !galleryMode && !carViewerMode && !inRaceMode
 
     function formatPlayTime(sec) {
         var s = Math.max(0, Math.floor(sec))
@@ -71,22 +73,31 @@ Item {
 
     function handleMenuKey(key) {
         if (inMenu && subScreen === "main") {
+            var count = menuRoot.raceEnabled ? 5 : 4
             if (key === Qt.Key_Up || key === Qt.Key_W) {
-                selectedMainIdx = (selectedMainIdx + 3) % 4
+                selectedMainIdx = (selectedMainIdx + count - 1) % count
                 gameMgr.emitMenuSound("menu_move")
                 return true
             }
             if (key === Qt.Key_Down || key === Qt.Key_S) {
-                selectedMainIdx = (selectedMainIdx + 1) % 4
+                selectedMainIdx = (selectedMainIdx + 1) % count
                 gameMgr.emitMenuSound("menu_move")
                 return true
             }
             if (key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space) {
                 gameMgr.emitMenuSound("menu_select")
-                if (selectedMainIdx === 0) subScreen = "story"
-                else if (selectedMainIdx === 1) subScreen = "explore"
-                else if (selectedMainIdx === 2) openSettings(false)
-                else Qt.quit()
+                if (menuRoot.raceEnabled) {
+                    if (selectedMainIdx === 0) subScreen = "story"
+                    else if (selectedMainIdx === 1) subScreen = "explore"
+                    else if (selectedMainIdx === 2) raceManager.openSetup()
+                    else if (selectedMainIdx === 3) openSettings(false)
+                    else Qt.quit()
+                } else {
+                    if (selectedMainIdx === 0) subScreen = "story"
+                    else if (selectedMainIdx === 1) subScreen = "explore"
+                    else if (selectedMainIdx === 2) openSettings(false)
+                    else Qt.quit()
+                }
                 return true
             }
         }
@@ -242,12 +253,20 @@ Item {
             Item { width: 1; height: 18 }
 
             Repeater {
-                model: [
-                    { label: "Story Mode",  sub: "Continue or start a new campaign" },
-                    { label: "Explore Map", sub: "Free-fly & sandbox driving across Kolkata" },
-                    { label: "Settings",    sub: "Graphics, FOV, audio & accessibility" },
-                    { label: "Quit",        sub: "Exit to desktop" }
-                ]
+                model: menuRoot.raceEnabled
+                       ? [
+                           { id: "story",   label: "Story Mode",       sub: "Continue or start a new campaign" },
+                           { id: "explore", label: "Explore Map",      sub: "Free-fly & sandbox driving across Kolkata" },
+                           { id: "race",    label: "Street Race (2P)", sub: "Local 2-Player Split-Screen to JU Gate 3" },
+                           { id: "settings",label: "Settings",         sub: "Graphics, FOV, audio & accessibility" },
+                           { id: "quit",    label: "Quit",             sub: "Exit to desktop" }
+                         ]
+                       : [
+                           { id: "story",   label: "Story Mode",  sub: "Continue or start a new campaign" },
+                           { id: "explore", label: "Explore Map", sub: "Free-fly & sandbox driving across Kolkata" },
+                           { id: "settings",label: "Settings",    sub: "Graphics, FOV, audio & accessibility" },
+                           { id: "quit",    label: "Quit",        sub: "Exit to desktop" }
+                         ]
                 delegate: Rectangle {
                     id: btnRect
                     property bool hovered: btnArea.containsMouse || menuRoot.selectedMainIdx === index
@@ -296,9 +315,10 @@ Item {
                         }
                         onClicked: {
                             menuRoot.gameMgr.emitMenuSound("menu_select")
-                            if (index === 0) menuRoot.subScreen = "story"
-                            else if (index === 1) menuRoot.subScreen = "explore"
-                            else if (index === 2) menuRoot.openSettings(false)
+                            if (modelData.id === "story") menuRoot.subScreen = "story"
+                            else if (modelData.id === "explore") menuRoot.subScreen = "explore"
+                            else if (modelData.id === "race" && menuRoot.raceEnabled) raceManager.openSetup()
+                            else if (modelData.id === "settings") menuRoot.openSettings(false)
                             else Qt.quit()
                         }
                     }

@@ -5,8 +5,17 @@ project(KolkataEscape LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+if(MSVC)
+    add_compile_options(/bigobj)
+elseif(MINGW OR CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    add_compile_options(-Wa,-mbig-obj)
+endif()
+
 # Find Qt 6 (compatible with Qt 6.5 LTS up through Qt 6.12+)
 find_package(Qt6 REQUIRED COMPONENTS Widgets Quick Quick3D)
+find_package(Qt6 QUIET COMPONENTS Multimedia)
+
+option(ENABLE_RACE_MODE "Enable local split-screen racing mode" ON)
 
 qt_standard_project_setup(REQUIRES 6.5)
 
@@ -152,6 +161,80 @@ target_link_libraries(KolkataEscape PRIVATE
     Qt6::Quick3D
     Qt6::Widgets
 )
+
+if(ENABLE_RACE_MODE)
+    target_sources(KolkataEscape PRIVATE
+        src/racemode/RaceConfig.h
+        src/racemode/RaceConfig.cpp
+        src/racemode/RaceVehicle.h
+        src/racemode/RaceVehicle.cpp
+        src/racemode/RaceInputManager.h
+        src/racemode/RaceInputManager.cpp
+        src/racemode/RaceSurfaceLookup.h
+        src/racemode/RaceSurfaceLookup.cpp
+        src/racemode/RaceBakeFormat.h
+        src/racemode/RaceTrackProvider.h
+        src/racemode/RaceTrackProvider.cpp
+        src/racemode/RaceEnvironmentProps.h
+        src/racemode/RaceEnvironmentProps.cpp
+        src/racemode/RaceCoinManager.h
+        src/racemode/RaceCoinManager.cpp
+        src/racemode/RaceTileStreamer.h
+        src/racemode/RaceTileStreamer.cpp
+        src/racemode/RaceCollisionSystem.h
+        src/racemode/RaceCollisionSystem.cpp
+        src/racemode/RacePhysics.h
+        src/racemode/RacePhysics.cpp
+        src/racemode/RaceRouteManager.h
+        src/racemode/RaceRouteManager.cpp
+        src/racemode/RaceFxManager.h
+        src/racemode/RaceFxManager.cpp
+        src/racemode/RaceAudioManager.h
+        src/racemode/RaceAudioManager.cpp
+        src/racemode/RaceManager.h
+        src/racemode/RaceManager.cpp
+    )
+    target_include_directories(KolkataEscape PRIVATE ${CMAKE_SOURCE_DIR}/src/racemode)
+    target_compile_definitions(KolkataEscape PRIVATE ENABLE_RACE_MODE=1)
+    if(Qt6Multimedia_FOUND)
+        target_link_libraries(KolkataEscape PRIVATE Qt6::Multimedia)
+        target_compile_definitions(KolkataEscape PRIVATE ENABLE_RACE_AUDIO=1)
+    endif()
+
+    set_source_files_properties(shaders/racemode/race_ground.frag PROPERTIES
+        QT_RESOURCE_ALIAS race_ground.frag
+    )
+
+    qt_add_qml_module(KolkataRace
+        STATIC
+        URI KolkataRace
+        VERSION 1.0
+        QML_FILES
+            qml/racemode/RaceModeOverlay.qml
+            qml/racemode/RaceSetup.qml
+            qml/racemode/SplitScreenView.qml
+            qml/racemode/PlayerViewport.qml
+            qml/racemode/RaceHUD.qml
+            qml/racemode/RaceMinimap.qml
+            qml/racemode/RaceResults.qml
+            qml/racemode/RaceCarModel.qml
+        RESOURCES
+            shaders/racemode/race_ground.frag
+    )
+    target_link_libraries(KolkataRace PRIVATE Qt6::Quick Qt6::Quick3D)
+    target_link_libraries(KolkataEscape PRIVATE KolkataRace KolkataRaceplugin)
+
+    add_executable(RaceMapBake
+        tools/racemap_bake/main.cpp
+        src/MapData.h
+        src/MapData.cpp
+        src/ElevationSystem.h
+        src/ElevationSystem.cpp
+    )
+    target_include_directories(RaceMapBake PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/src/racemode ${CMAKE_SOURCE_DIR}/third_party)
+    target_compile_definitions(RaceMapBake PRIVATE KOLKATA_DATA_DIR="${CMAKE_SOURCE_DIR}/data" KOLKATA_CACHE_DIR="${CMAKE_SOURCE_DIR}/cache")
+    target_link_libraries(RaceMapBake PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Quick Qt6::Quick3D)
+endif()
 
 # Stage 1: 2D Map Viewer (separate target)
 qt_add_executable(KolkataEscape2D

@@ -28,6 +28,7 @@ Window {
     readonly property bool isBriefing: gameManager && gameManager.state === 2 && gameManager.introPhase === 3
     readonly property bool isCutsceneActive: typeof cutsceneSystem !== "undefined" && cutsceneSystem !== null && cutsceneSystem.active
     readonly property bool isGameplayVisible: gameManager && (gameManager.state === 1 || gameManager.state === 3 || gameManager.state === 5)
+    readonly property bool isRaceModeActive: typeof raceManager !== "undefined" && raceManager !== null && raceManager.active
     property string actCardTitle: ""
     property real actCardRemaining: 0.0
     property bool showInputDebug: false
@@ -518,6 +519,10 @@ Window {
                 return
             }
             var target = (typeof inputRouter !== "undefined" && inputRouter) ? inputRouter.activeTarget : (root.drivingMode ? "car" : "free-fly")
+            if (root.isRaceModeActive) {
+                event.accepted = false
+                return
+            }
 
             if (target === "skip-only") {
                 if (root.isCutsceneActive) {
@@ -1245,6 +1250,7 @@ Window {
             id: view3d
             objectName: "view3dItem"
             anchors.fill: parent
+            visible: !root.isRaceModeActive
             camera: (root.drivingMode && vehicleCtrl && vehicleCtrl.cameraMode === 1) ? cockpitCamera : camera
             onCameraChanged: console.log("[Scene] view3d.camera changed to:", (camera === cockpitCamera ? "cockpitCamera" : "world camera"))
 
@@ -3091,7 +3097,7 @@ Window {
     }
 
     FrameAnimation {
-        running: true
+        running: !root.isRaceModeActive
         onTriggered: {
             var dt = Math.min(frameTime, 0.1)
 
@@ -4944,6 +4950,15 @@ Window {
         incidentCtrl: incidentPlayer
         galleryMode: root.galleryMode
         carViewerMode: root.carViewerMode
+    }
+
+    // Isolated 2-Player Local Split-Screen Racing Mode (active only when ENABLE_RACE_MODE=ON & user selects Street Race)
+    Loader {
+        id: raceModeLoader
+        anchors.fill: parent
+        z: 450
+        active: root.isRaceModeActive
+        source: (typeof raceModeQmlUrl !== "undefined") ? raceModeQmlUrl : ""
     }
 
     Connections {

@@ -1,0 +1,11 @@
+# Kolkata Street Racing V2 — Development Progress
+
+- [x] **R0**: Baseline audit & V2 technical plan ([RACE_V2_PLAN.md](file:///C:/Users/user/OneDrive/Desktop/Projects/Kolkata_Escape/3D%20version/docs/RACE_V2_PLAN.md), [MAP_V2_REPORT.md](file:///C:/Users/user/OneDrive/Desktop/Projects/Kolkata_Escape/3D%20version/docs/MAP_V2_REPORT.md)).
+- [x] **R1**: Powertrain physics overhaul (`0–60` in `4.47 s`, `0–100` in `9.02 s`, `170.2 km/h` top speed, `220.7 km/h` Nitro `+30%`, `40.47 m` braking distance `100–0`), signed reverse state machine (`vEps = 0.8 m/s`), `120 Hz` FPS-independent simulation (`0.21 km/h` spread across `30/60/144 FPS`), and 4-wheel `RaceSurfaceLookup`.
+- [x] **R2**: Offline Kolkata race-map baker (`tools/racemap_bake/` -> `data/race/kolkata_race_v2.bin`), `RaceTrackProvider`, and `shaders/racemode/race_ground.frag`.
+- [x] **R3**: Environment props (`RaceEnvironmentProps` dual-focus instancing for `11,700` avenue trees, `18,397` street lamps with `0.55 s` smoothstep collision tilt, `180` parked vehicles, `360` horizon skyline blocks) + per-tile merged `9,742` infill buildings, `5,988` compound walls, and `4,143` dead-end barriers with full solid collisions.
+- [x] **R4**: Intelligent turn navigation (`RaceRouteManager` manoeuvre extraction, staged turn distance countdowns, `BRAKE FOR TURN` + suggested corner speed, 3D junction arrows, per-player off-route A* recomputation, wrong-way alert).
+- [x] **R5**: Race-only coin economy (`0` start, `0` carryover, wallet destroyed on finish/exit), deterministic route + branch placement (`224` coins on South City preset), swept collection, instanced golden spinning coins.
+- [x] **R6**: Tactical coin abilities (`30c` Nitro refill `+35%`, `50c` EMP disruption `-18%` speed / `-35%` force for `5.0 s` with `20.0 s` cooldown, `15c` Defensive Countermeasure without resetting attacker cooldown) + V2 keyboard bindings & HUD/Results.
+- [x] **R7**: Dual-focus spatial culling (`RaceEnvironmentProps`, `RaceTileStreamer`, `RaceCoinManager`), merged tile geometry, `F3` perf diagnostics overlay.
+- [x] **R8**: Full automated verification (`--test-race-v2`, `--test-race-smoke`, isolated `ENABLE_RACE_MODE=OFF` build) & documentation updates.

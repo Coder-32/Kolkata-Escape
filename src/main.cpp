@@ -29,6 +29,11 @@
 #include "InvasionDirector.h"
 #include "DamageStateSystem.h"
 #include "Act0System.h"
+#ifdef ENABLE_RACE_MODE
+#include "RaceManager.h"
+#include <QtQml/QQmlExtensionPlugin>
+Q_IMPORT_QML_PLUGIN(KolkataRacePlugin)
+#endif
 
 #include <QDebug>
 #include <QGuiApplication>
@@ -251,6 +256,13 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("invasionDirector", &invasionDirector);
     engine.rootContext()->setContextProperty("damageState", &damageState);
     engine.rootContext()->setContextProperty("act0System", &act0System);
+#ifdef ENABLE_RACE_MODE
+    race::RaceManager raceManager;
+    raceManager.initialize(&loader, &streetFurniture);
+    engine.rootContext()->setContextProperty("raceManager", &raceManager);
+    engine.rootContext()->setContextProperty("raceModeQmlUrl",
+                                             QStringLiteral("qrc:/qt/qml/KolkataRace/qml/racemode/RaceModeOverlay.qml"));
+#endif
 
     QObject::connect(
         &engine,
@@ -267,6 +279,9 @@ int main(int argc, char *argv[]) {
             if (QQuickItem *v3d = win->findChild<QQuickItem*>(QStringLiteral("view3dItem"))) {
                 incidentPlayer.setView3DItem(v3d);
             }
+#ifdef ENABLE_RACE_MODE
+            raceManager.attachWindow(win);
+#endif
         }
     }
 
@@ -1090,6 +1105,329 @@ int main(int argc, char *argv[]) {
         });
         fwTimer->start();
     }
+
+#ifdef ENABLE_RACE_MODE
+    if (app.arguments().contains("--test-race-smoke")) {
+        QTimer::singleShot(800, [&]() {
+            qInfo() << "=== [RaceModeSmokeTest] Starting ===";
+            bool ok = true;
+
+            // 1. Pin snapping & Gate 3 rejection
+            raceManager.openSetup();
+            const bool nearGateRejected = !raceManager.selectStartPin(-119.5f, 174.2f);
+            const bool southCityOk = raceManager.selectPreset(QStringLiteral("south_city"));
+            const bool railwayOk = raceManager.selectPreset(QStringLiteral("jadavpur_stn"));
+            const bool bypassOk = raceManager.selectPreset(QStringLiteral("em_bypass"));
+            const bool routeOk = southCityOk && railwayOk && bypassOk && nearGateRejected &&
+                                 (raceManager.routeManager()->routeDistanceM() > 1000.0f);
+            qInfo() << "[RaceTest 1: Routing & Snapping] nearGateRejected=" << nearGateRejected
+                    << "southCity=" << southCityOk << "railway=" << railwayOk << "bypass=" << bypassOk
+                    << "distM=" << raceManager.routeManager()->routeDistanceM();
+            ok = ok && routeOk;
+
+            // 2. Start race & countdown -> racing transition
+            raceManager.selectPreset(QStringLiteral("south_city"));
+            const bool started = raceManager.startRace();
+            for (int i = 0; i < 220; ++i) raceManager.tick(0.016f); // Advance past 3.2s countdown
+            const bool racingStateOk = started && (raceManager.state() == race::RaceManager::StateRacing);
+            qInfo() << "[RaceTest 2: Start & Countdown] started=" << started << "state=" << raceManager.state();
+            ok = ok && racingStateOk;
+
+            // 3. Simultaneous P1 & P2 controls + Nitro + Drift physics
+            raceManager.input()->applyGamepadInput(0, 1.0f, 0.0f, 0.0f, false, true);
+            raceManager.input()->applyGamepadInput(1, 1.0f, 0.0f, 0.0f, false, false);
+            for (int i = 0; i < 185; ++i) raceManager.tick(0.016f);
+            const bool bothMoved = (raceManager.player1()->speedKmh() > 45.0f) &&
+                                   (raceManager.player2()->speedKmh() > 35.0f) &&
+                                   raceManager.player1()->nitroActive();
+            qInfo() << "[RaceTest 3: Simultaneous Physics] P1=" << raceManager.player1()->speedKmh()
+                    << "km/h | P2=" << raceManager.player2()->speedKmh() << "km/h | P1Nitro=" << raceManager.player1()->nitroActive()
+                    << "P1Pos=(" << raceManager.player1()->posX() << raceManager.player1()->posZ() << ")";
+            ok = ok && bothMoved;
+
+            // 4. Car-to-Car SAT OBB Collision (Head-on & Side-swipe)
+            raceManager.player1()->resetAtSpawn(-100.0f, 0.0f, -200.0f, 90.0f);
+            raceManager.player2()->resetAtSpawn(-92.0f, 0.0f, -200.0f, -90.0f);
+            raceManager.player1()->m_vx = 25.0f;
+            raceManager.player2()->m_vx = -25.0f;
+            std::vector<race::RaceContactEvent> colContacts;
+            std::vector<race::RaceFxBurst> colFx;
+            race::PlayerControlState idleIn;
+            for (int i = 0; i < 30; ++i) {
+                raceManager.physics().stepFrame(0.016f, *raceManager.player1(), *raceManager.player2(),
+                                                idleIn, idleIn, *raceManager.config(),
+                                                raceManager.collisionSystem(), &raceManager.surfaceLookup(),
+                                                true, colContacts, colFx);
+            }
+            const float sep = std::hypot(raceManager.player1()->posX() - raceManager.player2()->posX(),
+                                         raceManager.player1()->posZ() - raceManager.player2()->posZ());
+            const bool carColOk = !colContacts.empty() && (sep >= 1.75f);
+            qInfo() << "[RaceTest 4: Car-to-Car SAT] contacts=" << colContacts.size() << "sepM=" << sep;
+            ok = ok && carColOk;
+
+            // 5. Elevation Grounding on Flyover vs Ground
+            const float groundH = raceManager.collisionSystem().groundHeightAt(-100.0f, -174.0f, 0.0f);
+            float flyTestX = -583.0f, flyTestZ = -2398.0f;
+            if (!loader.elevationSystem().flyoverChains().empty()) {
+                for (const auto &fc : loader.elevationSystem().flyoverChains()) {
+                    if (!fc.bridgeEdges.empty()) {
+                        const int be = fc.bridgeEdges[fc.bridgeEdges.size() / 2];
+                        const auto &pts = loader.mapData().edges()[be].points;
+                        if (!pts.isEmpty()) {
+                            const QPointF mid = pts[pts.size() / 2];
+                            flyTestX = static_cast<float>(mid.x());
+                            flyTestZ = static_cast<float>(-mid.y());
+                            break;
+                        }
+                    }
+                }
+            }
+            const float flyH = raceManager.collisionSystem().groundHeightAt(flyTestX, flyTestZ, 6.5f);
+            qInfo() << "[RaceTest 5: Elevation] groundY=" << groundH << "flyoverY=" << flyH
+                    << "at (" << flyTestX << "," << flyTestZ << ")";
+            ok = ok && (groundH < 1.0f) && (flyH > 3.0f);
+
+            // 6. Strict Gate 3 Finish Detection (Gate 1 & Gate 2 must NOT win; Gate 3 crossing MUST win)
+            raceManager.player1()->resetAtSpawn(-44.3f, 0.0f, 114.6f, -90.0f); // Gate 1
+            const bool gate1False = raceManager.routeManager()->checkFinishCrossing(*raceManager.player1());
+            raceManager.player1()->resetAtSpawn(-116.0f, 0.0f, -174.2f, -90.0f); // Just outside Gate 3
+            raceManager.player1()->m_prevX = -116.0f;
+            raceManager.player1()->m_prevZ = -174.2f;
+            raceManager.player1()->m_x = -121.5f;
+            raceManager.player1()->m_z = -174.2f;
+            const bool gate3True = raceManager.routeManager()->checkFinishCrossing(*raceManager.player1());
+            qInfo() << "[RaceTest 6: Gate 3 Finish] gate1Rejected=" << !gate1False << "gate3Triggered=" << gate3True;
+            ok = ok && !gate1False && gate3True;
+
+            // 7. Split-screen QML instantiation test + clean exit
+            QList<QObject*> roots = engine.rootObjects();
+            if (!roots.isEmpty()) {
+                QQuickWindow *win = qobject_cast<QQuickWindow*>(roots.first());
+                if (win) {
+                    raceManager.startRace();
+                    QTimer::singleShot(1200, [&raceManager, win, ok]() {
+                        QImage img = win->grabWindow();
+                        img.save("race_splitscreen_capture.png");
+                        qInfo() << "[RaceTest 7: SplitScreen Render] saved race_splitscreen_capture.png size=" << img.size();
+                        raceManager.exitToMainMenu();
+                        const bool cleanExit = !raceManager.active();
+                        qInfo() << "=== [RaceModeSmokeTest] CleanExit=" << cleanExit << "ALL PASSED=" << (ok && cleanExit) << " ===";
+                        QCoreApplication::exit((ok && cleanExit) ? 0 : 1);
+                    });
+                    return;
+                }
+            }
+            raceManager.exitToMainMenu();
+            QCoreApplication::exit(ok ? 0 : 1);
+        });
+    }
+
+    if (app.arguments().contains("--test-race-v2")) {
+        QTimer::singleShot(800, [&]() {
+            qInfo() << "=== [RaceModeV2Suite] Starting Full V2 Verification ===";
+            bool ok = true;
+
+            // T1: Baked Map & Environment Props
+            const auto *tp = raceManager.trackProvider();
+            const bool bakeOk = tp && tp->isLoaded() &&
+                                tp->infills().size() > 5000 &&
+                                tp->walls().size() > 3000 &&
+                                tp->deadEnds().size() > 2000 &&
+                                tp->trees().size() > 8000 &&
+                                tp->lamps().size() > 10000 &&
+                                tp->parkedVehicles().size() > 100;
+            qInfo() << "[V2-T1 BakedMap] loaded=" << (tp && tp->isLoaded())
+                    << "infills=" << (tp ? tp->infills().size() : 0)
+                    << "walls=" << (tp ? tp->walls().size() : 0)
+                    << "deadEnds=" << (tp ? tp->deadEnds().size() : 0)
+                    << "trees=" << (tp ? tp->trees().size() : 0)
+                    << "lamps=" << (tp ? tp->lamps().size() : 0)
+                    << "parked=" << (tp ? tp->parkedVehicles().size() : 0);
+            ok = ok && bakeOk;
+
+            // T2: Physics Calibration (0-60, 0-100, Top Speed, Nitro +30%, Braking 100-0, Reverse)
+            {
+                race::RaceCollisionSystem emptyCol; // Pure flat road calibration check
+                race::RaceVehicle a(0, QStringLiteral("P1"), Qt::red), b(1, QStringLiteral("P2"), Qt::blue);
+                a.resetAtSpawn(0, 0, 0, 0, 100.0f);
+                b.resetAtSpawn(100, 0, 0, 0, 100.0f);
+                race::PlayerControlState gas, idle;
+                gas.throttle = true;
+                std::vector<race::RaceContactEvent> cts;
+                std::vector<race::RaceFxBurst> fxs;
+                race::RacePhysics phys;
+
+                float t60 = -1.0f, t100 = -1.0f, topNormal = 0.0f;
+                for (int step = 1; step <= 26 * 60; ++step) {
+                    phys.stepFrame(1.0f / 60.0f, a, b, gas, idle, *raceManager.config(), emptyCol, nullptr, true, cts, fxs);
+                    const float t = step / 60.0f;
+                    if (t60 < 0.0f && a.speedKmh() >= 60.0f) t60 = t;
+                    if (t100 < 0.0f && a.speedKmh() >= 100.0f) t100 = t;
+                    topNormal = std::max(topNormal, a.speedKmh());
+                }
+
+                // Nitro burst test (+30% top speed capability)
+                gas.nitro = true;
+                float topNitro = topNormal;
+                for (int step = 0; step < 6 * 60; ++step) {
+                    phys.stepFrame(1.0f / 60.0f, a, b, gas, idle, *raceManager.config(), emptyCol, nullptr, true, cts, fxs);
+                    topNitro = std::max(topNitro, a.speedKmh());
+                }
+
+                // 100 -> 0 km/h braking test
+                a.resetAtSpawn(0, 0, 0, 0, 0.0f);
+                a.m_vz = -(100.0f / 3.6f); // Moving forward (-Z at yaw=0)
+                a.m_vx = 0.0f;
+                race::PlayerControlState brk;
+                brk.brake = true;
+                float stopDist = 0.0f;
+                for (int step = 0; step < 5 * 60; ++step) {
+                    phys.stepFrame(1.0f / 60.0f, a, b, brk, idle, *raceManager.config(), emptyCol, nullptr, true, cts, fxs);
+                    if (a.speedKmh() <= 1.2f || a.isReversing()) {
+                        stopDist = std::abs(a.posZ());
+                        break;
+                    }
+                }
+                // Continue holding brake -> smooth reverse
+                for (int step = 0; step < 3 * 60; ++step) {
+                    phys.stepFrame(1.0f / 60.0f, a, b, brk, idle, *raceManager.config(), emptyCol, nullptr, true, cts, fxs);
+                }
+                const bool revOk = a.isReversing() && (a.speedKmh() > 18.0f);
+                const bool calOk = (t60 >= 3.6f && t60 <= 5.4f) &&
+                                   (t100 >= 7.8f && t100 <= 12.2f) &&
+                                   (topNormal >= 165.0f && topNormal <= 178.0f) &&
+                                   (topNitro >= 210.0f) &&
+                                   (stopDist >= 33.0f && stopDist <= 47.0f) &&
+                                   revOk;
+                qInfo() << "[V2-T2 PhysicsCal] t60=" << t60 << "s | t100=" << t100 << "s | top=" << topNormal
+                        << "km/h | nitroTop=" << topNitro << "km/h | brake100Dist=" << stopDist
+                        << "m | revSpd=" << a.speedKmh() << "km/h ok=" << calOk;
+                ok = ok && calOk;
+            }
+
+            // T3: 30 / 60 / 144 FPS Invariance Test
+            {
+                auto runFixed = [&](float frameDt, int frames) -> float {
+                    race::RaceCollisionSystem emptyCol;
+                    race::RaceVehicle v0(0, QStringLiteral("P1"), Qt::red), v1(1, QStringLiteral("P2"), Qt::blue);
+                    v0.resetAtSpawn(0, 0, 0, 0, 0.0f);
+                    v1.resetAtSpawn(100, 0, 0, 0, 0.0f);
+                    race::PlayerControlState gas, idle;
+                    gas.throttle = true;
+                    std::vector<race::RaceContactEvent> cts;
+                    std::vector<race::RaceFxBurst> fxs;
+                    race::RacePhysics phys;
+                    for (int i = 0; i < frames; ++i) {
+                        phys.stepFrame(frameDt, v0, v1, gas, idle, *raceManager.config(), emptyCol, nullptr, true, cts, fxs);
+                    }
+                    return v0.speedKmh();
+                };
+                const float spd30 = runFixed(1.0f / 30.0f, 150);
+                const float spd60 = runFixed(1.0f / 60.0f, 300);
+                const float spd144 = runFixed(1.0f / 144.0f, 720);
+                const float spread = std::max({spd30, spd60, spd144}) - std::min({spd30, spd60, spd144});
+                const bool invOk = (spread < 3.5f);
+                qInfo() << "[V2-T3 FpsInvariance] 30fps=" << spd30 << "60fps=" << spd60
+                        << "144fps=" << spd144 << "spread=" << spread << "ok=" << invOk;
+                ok = ok && invOk;
+            }
+
+            // T4: Surface Lookup Differentiation
+            {
+                const auto pAsph = race::RaceSurfaceLookup::propsFor(race::RaceSurface::Asphalt);
+                const auto pGrass = race::RaceSurfaceLookup::propsFor(race::RaceSurface::Grass);
+                const auto pWater = race::RaceSurfaceLookup::propsFor(race::RaceSurface::Water);
+                const bool surfOk = (pAsph.gripMult > pGrass.gripMult) &&
+                                    (pGrass.gripMult > pWater.gripMult) &&
+                                    (pWater.dragMult > pAsph.dragMult * 3.0f);
+                qInfo() << "[V2-T4 Surfaces] asphGrip=" << pAsph.gripMult << "grassGrip=" << pGrass.gripMult
+                        << "waterGrip=" << pWater.gripMult << "ok=" << surfOk;
+                ok = ok && surfOk;
+            }
+
+            // T5: Coin Economy, 30c Nitro Buy, 50c EMP (5s / 20s CD), 15c Counter, Zero Carryover & Nav
+            {
+                raceManager.openSetup();
+                raceManager.selectPreset(QStringLiteral("south_city"));
+                raceManager.startRace();
+                for (int i = 0; i < 200; ++i) raceManager.tick(0.016f);
+
+                auto *p1 = raceManager.player1();
+                auto *p2 = raceManager.player2();
+                const bool initZero = (p1->coins() == 0 && p2->coins() == 0);
+                const int spawnedCoins = raceManager.coinManager()->totalCoins();
+                const bool navPopulated = !p1->turnInstruction().isEmpty() && !p1->turnStageText().isEmpty();
+
+                // Test coin-gated abilities
+                p1->m_coins = 0;
+                const bool rejectPoorNitro = !raceManager.buyNitroForPlayer(0);
+                p1->m_coins = 80;
+                p1->m_nitro = 20.0f;
+                const bool boughtNitro = raceManager.buyNitroForPlayer(0) &&
+                                         (p1->coins() == 50) && (std::abs(p1->nitro() - 55.0f) < 0.2f);
+                const bool empFired = raceManager.triggerEmpForPlayer(0) &&
+                                      (p1->coins() == 0) &&
+                                      (std::abs(p2->empRemainingSec() - 5.0f) < 0.2f) &&
+                                      (std::abs(p1->empAttackCooldownSec() - 20.0f) < 0.2f);
+                const bool cdBlocked = !raceManager.triggerEmpForPlayer(0);
+
+                // Verify EMP counter costs 15c, clears victim EMP immediately, preserves attacker's 20s cooldown!
+                p2->m_coins = 15;
+                const bool countered = raceManager.counterEmpForPlayer(1) &&
+                                       (p2->coins() == 0) &&
+                                       (p2->empRemainingSec() == 0.0f) &&
+                                       (p1->empAttackCooldownSec() > 18.0f);
+
+                // Gate 3 finish: drive physically across Gate 3 pillars and check zero carryover
+                p1->m_coins = 45;
+                p1->m_y = 0.0f;
+                p1->m_yawDeg = -90.0f;
+                p1->m_x = -117.0f;
+                p1->m_z = -174.2f;
+                p1->m_vx = -28.0f;
+                p1->m_vz = 0.0f;
+                for (int step = 0; step < 20 && raceManager.state() != race::RaceManager::StateFinished; ++step) {
+                    raceManager.tick(0.016f);
+                }
+                const bool finishedClean = (raceManager.state() == race::RaceManager::StateFinished) &&
+                                           (p1->coins() == 0) && (p2->coins() == 0);
+
+                const bool econOk = initZero && (spawnedCoins > 20) && navPopulated &&
+                                    rejectPoorNitro && boughtNitro && empFired && cdBlocked && countered && finishedClean;
+                qInfo() << "[V2-T5 Econ&Nav] coins=" << spawnedCoins << "nav=" << p1->turnInstruction()
+                        << "buy=" << boughtNitro << "emp=" << empFired << "cdBlk=" << cdBlocked
+                        << "ctr=" << countered << "finZero=" << finishedClean << "ok=" << econOk;
+                ok = ok && econOk;
+            }
+
+            // T6: Live Split-Screen Frame Render Screenshot
+            QList<QObject*> roots = engine.rootObjects();
+            if (!roots.isEmpty()) {
+                QQuickWindow *win = qobject_cast<QQuickWindow*>(roots.first());
+                if (win) {
+                    raceManager.selectPreset(QStringLiteral("south_city"));
+                    raceManager.startRace();
+                    for (int i = 0; i < 200; ++i) raceManager.tick(0.016f);
+                    raceManager.player1()->m_coins = 65;
+                    raceManager.player2()->m_coins = 35;
+                    raceManager.triggerEmpForPlayer(0);
+                    QTimer::singleShot(1400, [&raceManager, win, ok]() {
+                        QImage img = win->grabWindow();
+                        img.save("race_v2_splitscreen.png");
+                        qInfo() << "[V2-T6 Render] saved race_v2_splitscreen.png size=" << img.size();
+                        raceManager.exitToMainMenu();
+                        qInfo() << "=== [RaceModeV2Suite] ALL PASSED=" << ok << " ===";
+                        QCoreApplication::exit(ok ? 0 : 1);
+                    });
+                    return;
+                }
+            }
+            raceManager.exitToMainMenu();
+            qInfo() << "=== [RaceModeV2Suite] ALL PASSED=" << ok << " ===";
+            QCoreApplication::exit(ok ? 0 : 1);
+        });
+    }
+#endif
 
     return app.exec();
 }

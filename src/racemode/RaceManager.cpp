@@ -390,7 +390,7 @@ void RaceManager::tick(float dt) {
         const float maxThrottle = std::max(in0.throttle ? 1.0f : 0.0f, in1.throttle ? 1.0f : 0.0f);
         const bool braking = in0.brake || in1.brake;
         const bool handbrake = in0.handbrake || in1.handbrake;
-        const bool isSkid = handbrake || (braking && maxSpd > 35.0f) || (std::abs(m_p1->m_lateralG) > 0.75f) || (std::abs(m_p2->m_lateralG) > 0.75f);
+        const bool isSkid = handbrake || (braking && maxSpd > 35.0f) || m_p1->isDrifting() || m_p2->isDrifting();
         AudioManager::instance()->updateCustomEngineAudio(clampedDt, maxRpm, maxSpd, maxThrottle, braking, isSkid, false);
         if (m_state == StateRacing) {
             AudioManager::instance()->updateAmbientSoundscape(clampedDt);

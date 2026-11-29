@@ -516,9 +516,54 @@ void RaceCollisionSystem::resolveVehicleStaticCollisions(RaceVehicle &v, float d
         for (const auto &ps : segs) {
             const float pMinY = std::min(ps.y0, ps.y1);
             const float pMaxY = std::max(ps.y0, ps.y1) + 1.15f;
-            if (v.m_y + 1.35f < pMinY || v.m_y > pMaxY) continue;
+            if (v.m_y + 1.10f < pMinY || v.m_y > pMaxY) continue;
             testSegment(QPointF(ps.x0, ps.z0), QPointF(ps.x1, ps.z1),
                         QStringLiteral("Flyover Parapet"), cfg.wallRestitution(), cfg.wallFriction() * 0.8f);
+        }
+    }
+
+    // 2b. Wide 2-way road central divider kerb bump (tactile feedback without pinning)
+    if (v.m_y < 1.5f && v.m_onGround) {
+        const MapData &mapData = m_loader->mapData();
+        const auto &edges = mapData.edges();
+        const auto &nodeDegrees = m_loader->nodeDegrees();
+        const SpatialGrid &grid = mapData.grid();
+        const float mapX = v.m_x;
+        const float mapY = -v.m_z;
+        int minCx, maxCx, minCy, maxCy;
+        grid.getCellRange(QRectF(mapX - 3.0, mapY - 3.0, 6.0, 6.0), minCx, maxCx, minCy, maxCy);
+        bool hitDivider = false;
+        for (int cy = minCy; cy <= maxCy && !hitDivider; ++cy) {
+            for (int cx = minCx; cx <= maxCx && !hitDivider; ++cx) {
+                for (int ri : grid.roadCells[cy * grid.cols + cx]) {
+                    const RoadEdge &e = edges[ri];
+                    if (e.bridge || e.tunnel || e.oneway || m_loader->elevationSystem().isElevatedOrRampEdge(ri)) continue;
+                    if (e.highwayType != HighwayType::Primary &&
+                        e.highwayType != HighwayType::Secondary &&
+                        e.highwayType != HighwayType::MotorwayTrunk) continue;
+                    if (ElevationSystem::roadWidthForEdge(e) < 9.0f) continue;
+                    for (int k = 0; k + 1 < e.points.size(); ++k) {
+                        const float ax = static_cast<float>(e.points[k].x()), ay = static_cast<float>(e.points[k].y());
+                        const float bx = static_cast<float>(e.points[k + 1].x()), by = static_cast<float>(e.points[k + 1].y());
+                        const float dx = bx - ax, dy = by - ay;
+                        const float l2 = dx * dx + dy * dy;
+                        if (l2 < 196.0f) continue; // Only segments >= 14m have dividers
+                        const float l = std::sqrt(l2);
+                        const float t = std::clamp(((mapX - ax) * dx + (mapY - ay) * dy) / l2, 0.0f, 1.0f);
+                        const float distAlong = t * l;
+                        const float trim0 = (k == 0 && nodeDegrees.value(e.fromNode, 1) >= 3) ? 9.0f : 2.0f;
+                        const float trim1 = (k + 1 == e.points.size() - 1 && nodeDegrees.value(e.toNode, 1) >= 3) ? 9.0f : 2.0f;
+                        if (distAlong < trim0 || distAlong > l - trim1) continue;
+                        const float d = std::hypot(mapX - (ax + t * dx), mapY - (ay + t * dy));
+                        if (d < 0.95f) {
+                            hitDivider = true;
+                            v.m_camBumpY = std::max(v.m_camBumpY, 0.14f);
+                            v.m_camShake = std::max(v.m_camShake, 0.25f);
+                            break;
+                        }
+                    }
+                }
+            }
         }
     }
 

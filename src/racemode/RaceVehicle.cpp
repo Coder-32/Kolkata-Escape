@@ -118,15 +118,24 @@ QString RaceVehicle::gearString() const {
 }
 
 void RaceVehicle::setCameraMode(int mode) {
-    const int next = (mode == CameraHood) ? CameraHood : CameraChase;
+    const int next = (mode >= 0 && mode <= 2) ? mode : CameraChase;
     if (m_cameraMode != next) {
         m_cameraMode = next;
+        QString banner;
+        if (m_cameraMode == CameraChase) {
+            banner = QStringLiteral("CAMERA: 3RD-PERSON CHASE");
+        } else if (m_cameraMode == CameraHood) {
+            banner = QStringLiteral("CAMERA: BONNET / HOOD");
+        } else if (m_cameraMode == CameraCockpit) {
+            banner = QStringLiteral("CAMERA: 1ST-PERSON COCKPIT (RHD)");
+        }
+        showStatusBanner(banner, QStringLiteral("#38BDF8"), 1.2f);
         emit cameraChanged();
     }
 }
 
 void RaceVehicle::cycleCameraMode() {
-    setCameraMode((m_cameraMode + 1) % 2);
+    setCameraMode((m_cameraMode + 1) % 3);
 }
 
 void RaceVehicle::emitAllSignals() {

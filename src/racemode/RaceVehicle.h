@@ -96,7 +96,8 @@ class RaceVehicle : public QObject {
 public:
     enum CameraMode {
         CameraChase = 0,
-        CameraHood = 1
+        CameraHood = 1,
+        CameraCockpit = 2
     };
     Q_ENUM(CameraMode)
 

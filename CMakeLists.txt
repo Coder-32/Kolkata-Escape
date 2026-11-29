@@ -92,6 +92,14 @@ qt_add_executable(KolkataEscape
     src/CollisionDebugGeometry.cpp
     src/VehicleController.h
     src/VehicleController.cpp
+    src/NavigationSystem.h
+    src/NavigationSystem.cpp
+    src/PlayerCharacter.h
+    src/PlayerCharacter.cpp
+    src/NpcSystem.h
+    src/NpcSystem.cpp
+    src/NpcTaskSystem.h
+    src/NpcTaskSystem.cpp
 )
 
 set_source_files_properties(qml/Scene.qml PROPERTIES
@@ -108,6 +116,12 @@ set_source_files_properties(qml/Minimap.qml PROPERTIES
 )
 set_source_files_properties(qml/MenuScreens.qml PROPERTIES
     QT_RESOURCE_ALIAS MenuScreens.qml
+)
+set_source_files_properties(qml/HumanoidModel.qml PROPERTIES
+    QT_RESOURCE_ALIAS HumanoidModel.qml
+)
+set_source_files_properties(qml/OnFootNpcOverlay.qml PROPERTIES
+    QT_RESOURCE_ALIAS OnFootNpcOverlay.qml
 )
 set_source_files_properties(qml/ground.frag PROPERTIES
     QT_RESOURCE_ALIAS ground.frag
@@ -137,6 +151,8 @@ qt_add_qml_module(KolkataEscape
         qml/CockpitVisualModel.qml
         qml/Minimap.qml
         qml/MenuScreens.qml
+        qml/HumanoidModel.qml
+        qml/OnFootNpcOverlay.qml
     RESOURCES
         qml/ground.frag
         qml/facade.frag

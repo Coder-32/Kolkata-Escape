@@ -7,6 +7,9 @@
 #include "EventScheduler.h"
 #include "Minimap.h"
 #include "MissionSystem.h"
+#include "NpcSystem.h"
+#include "NpcTaskSystem.h"
+#include "PlayerCharacter.h"
 #include "VehicleController.h"
 
 #include <QDateTime>
@@ -277,6 +280,15 @@ void GameManager::startNewGame(int slotIndex, int difficultyLevel) {
         m_vehicle->repairVehicle();
         m_vehicle->resetToRoad();
     }
+    if (m_playerChar) {
+        m_playerChar->forceReturnToCarImmediate();
+    }
+    if (m_npcSys && m_vehicle) {
+        m_npcSys->spawnDefaultStoryCast(m_vehicle->posX(), m_vehicle->posZ());
+    }
+    if (m_taskSys) {
+        m_taskSys->resetAllTasks();
+    }
     if (m_dialogue) m_dialogue->clear();
     if (m_events) m_events->clearOverrides();
     if (m_checkpoints) m_checkpoints->clear();
@@ -355,6 +367,27 @@ bool GameManager::continueSlot(int slotIndex) {
         m_vehicle->setHealthAndZones(std::max(hp, minHp), fD, rD, lD, riD);
     }
     applyDifficultyToSystems();
+    if (m_playerChar) {
+        if (obj.contains(QStringLiteral("characterState"))) {
+            m_playerChar->fromJson(obj.value(QStringLiteral("characterState")).toObject());
+        } else {
+            m_playerChar->forceReturnToCarImmediate();
+        }
+    }
+    if (m_npcSys) {
+        if (obj.contains(QStringLiteral("npcState"))) {
+            m_npcSys->fromJson(obj.value(QStringLiteral("npcState")).toObject());
+        } else if (m_vehicle) {
+            m_npcSys->spawnDefaultStoryCast(m_vehicle->posX(), m_vehicle->posZ());
+        }
+    }
+    if (m_taskSys) {
+        if (obj.contains(QStringLiteral("taskState"))) {
+            m_taskSys->fromJson(obj.value(QStringLiteral("taskState")).toObject());
+        } else {
+            m_taskSys->resetAllTasks();
+        }
+    }
     if (m_checkpoints && !m_checkpoints->hasCheckpoint()) {
         m_checkpoints->recordMissionStart(m_vehicle, m_missions, static_cast<int>(m_difficulty));
     }
@@ -386,6 +419,15 @@ bool GameManager::saveCurrentSlot() {
     }
     if (m_checkpoints && m_checkpoints->hasCheckpoint()) {
         obj[QStringLiteral("checkpointData")] = m_checkpoints->toJson();
+    }
+    if (m_playerChar) {
+        obj[QStringLiteral("characterState")] = m_playerChar->toJson();
+    }
+    if (m_npcSys) {
+        obj[QStringLiteral("npcState")] = m_npcSys->toJson();
+    }
+    if (m_taskSys) {
+        obj[QStringLiteral("taskState")] = m_taskSys->toJson();
     }
 
     if (m_vehicle) {
@@ -438,6 +480,15 @@ void GameManager::startExploreMap(const QString &locationId) {
     if (m_vehicle) {
         m_vehicle->repairVehicle();
         m_vehicle->gateController()->forceOpen();
+    }
+    if (m_playerChar) {
+        m_playerChar->forceReturnToCarImmediate();
+    }
+    if (m_npcSys && m_vehicle) {
+        m_npcSys->spawnDefaultStoryCast(-130.0f, -155.0f);
+    }
+    if (m_taskSys) {
+        m_taskSys->resetAllTasks();
     }
     emit sandboxResetRequested();
     emit stateChanged();
@@ -517,6 +568,7 @@ void GameManager::returnToMainMenu() {
     if (m_dialogue) m_dialogue->clear();
     if (m_events) m_events->clearOverrides();
     if (m_minimap) m_minimap->cancelRoute();
+    if (m_playerChar) m_playerChar->forceReturnToCarImmediate();
     emit sandboxResetRequested();
     m_storyActive = false;
     m_state = MainMenu;

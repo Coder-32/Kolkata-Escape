@@ -2738,3 +2738,28 @@ void VehicleController::runElevationFlyoverTest() {
     resetChaseCamera();
 }
 
+void VehicleController::setDoors(float rightDeg, float leftDeg) {
+    const float r = std::clamp(rightDeg, 0.0f, 75.0f);
+    const float l = std::clamp(leftDeg, 0.0f, 75.0f);
+    if (!qFuzzyCompare(1.0f + m_rightDoorDeg, 1.0f + r) || !qFuzzyCompare(1.0f + m_leftDoorDeg, 1.0f + l)) {
+        m_rightDoorDeg = r;
+        m_leftDoorDeg = l;
+        emit doorsChanged();
+    }
+}
+
+void VehicleController::setDriverSeated(bool seated) {
+    if (m_driverSeated != seated) {
+        m_driverSeated = seated;
+        emit doorsChanged();
+    }
+}
+
+void VehicleController::setPassengerCount(int count) {
+    const int c = std::clamp(count, 0, 4);
+    if (m_passengerCount != c) {
+        m_passengerCount = c;
+        emit doorsChanged();
+    }
+}
+

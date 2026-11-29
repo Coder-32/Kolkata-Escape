@@ -1168,6 +1168,24 @@ void MissionSystem::setOnFootMode(bool onFoot) {
     }
 }
 
+bool MissionSystem::resolveLocationCoords(const QString &idOrRole, float &outEast, float &outNorth) const {
+    auto it = m_locations.find(idOrRole);
+    if (it != m_locations.end()) {
+        outEast = it->second.eastM;
+        outNorth = it->second.northM;
+        return true;
+    }
+    for (const auto &kv : m_locations) {
+        if (kv.second.role.compare(idOrRole, Qt::CaseInsensitive) == 0 ||
+            kv.second.name.compare(idOrRole, Qt::CaseInsensitive) == 0) {
+            outEast = kv.second.eastM;
+            outNorth = kv.second.northM;
+            return true;
+        }
+    }
+    return false;
+}
+
 QVariantList MissionSystem::minimapMarkers() const {
     QVariantList out;
     const QString activeTargetId = (m_currentIndex >= 0 && m_currentIndex < static_cast<int>(m_missions.size()) && !m_campaignComplete)

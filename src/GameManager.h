@@ -15,6 +15,9 @@ class Minimap;
 class MissionSystem;
 class VehicleController;
 class Act0System;
+class PlayerCharacter;
+class NpcSystem;
+class NpcTaskSystem;
 
 class GameManager : public QObject {
     Q_OBJECT
@@ -88,6 +91,11 @@ public:
                     EventScheduler *events = nullptr,
                     Minimap *minimap = nullptr);
     void setDamageAndAct0(DamageStateSystem *dmg, Act0System *act0) { m_damage = dmg; m_act0 = act0; }
+    void setCharacterSystems(PlayerCharacter *player, NpcSystem *npcs, NpcTaskSystem *tasks) {
+        m_playerChar = player;
+        m_npcSys = npcs;
+        m_taskSys = tasks;
+    }
     Q_INVOKABLE void tick(float dt);
 
     int state() const { return static_cast<int>(m_state); }
@@ -171,6 +179,9 @@ private:
     Minimap *m_minimap = nullptr;
     DamageStateSystem *m_damage = nullptr;
     Act0System *m_act0 = nullptr;
+    PlayerCharacter *m_playerChar = nullptr;
+    NpcSystem *m_npcSys = nullptr;
+    NpcTaskSystem *m_taskSys = nullptr;
     QString m_gameOverReason;
 
     GameState m_state = MainMenu;

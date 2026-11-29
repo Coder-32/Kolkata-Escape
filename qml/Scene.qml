@@ -29,6 +29,12 @@ Window {
     readonly property bool isCutsceneActive: typeof cutsceneSystem !== "undefined" && cutsceneSystem !== null && cutsceneSystem.active
     readonly property bool isGameplayVisible: gameManager && (gameManager.state === 1 || gameManager.state === 3 || gameManager.state === 5)
     readonly property bool isRaceModeActive: typeof raceManager !== "undefined" && raceManager !== null && raceManager.active
+    readonly property bool onFootMode: (typeof playerChar !== "undefined" && playerChar) ? (playerChar.onFoot || playerChar.inVehicleTransition) : false
+    onActiveChanged: {
+        if (!active && typeof playerChar !== "undefined" && playerChar) {
+            playerChar.resetInputs()
+        }
+    }
     property string actCardTitle: ""
     property real actCardRemaining: 0.0
     property bool showInputDebug: false
@@ -505,6 +511,13 @@ Window {
                 event.accepted = true
                 return
             }
+            if (event.key === Qt.Key_F15) {
+                if (typeof navSystem !== "undefined" && navSystem) {
+                    navSystem.toggleDebugOverlay()
+                }
+                event.accepted = true
+                return
+            }
             if (event.key === Qt.Key_F17) {
                 var forceBake = (event.modifiers & Qt.ShiftModifier) !== 0
                 root.f17WindowRemaining = forceBake ? 0.0 : 1.5
@@ -597,6 +610,25 @@ Window {
                     event.accepted = true
                 }
                 else if (event.key === Qt.Key_B) { root.keyLookBehind = true; vehicleCtrl.setLookBehindInput(true); event.accepted = true }
+                else if (event.key === Qt.Key_E && root.isGameplayVisible && (typeof act0System === "undefined" || !act0System || !act0System.active)) {
+                    if (typeof npcTaskSystem !== "undefined" && npcTaskSystem) {
+                        npcTaskSystem.handlePrimaryInteract()
+                    }
+                    event.accepted = true
+                }
+            } else if (target === "on-foot") {
+                if (event.key === Qt.Key_W || event.key === Qt.Key_Up) { playerChar.setForwardInput(true); event.accepted = true }
+                else if (event.key === Qt.Key_S || event.key === Qt.Key_Down) { playerChar.setBackwardInput(true); event.accepted = true }
+                else if (event.key === Qt.Key_A || event.key === Qt.Key_Left) { playerChar.setLeftInput(true); event.accepted = true }
+                else if (event.key === Qt.Key_D || event.key === Qt.Key_Right) { playerChar.setRightInput(true); event.accepted = true }
+                else if (event.key === Qt.Key_Shift) { playerChar.setSprintInput(true); event.accepted = true }
+                else if (event.key === Qt.Key_Space) { playerChar.setJumpInput(true); event.accepted = true }
+                else if (event.key === Qt.Key_E && root.isGameplayVisible) {
+                    if (typeof npcTaskSystem !== "undefined" && npcTaskSystem) {
+                        npcTaskSystem.handlePrimaryInteract()
+                    }
+                    event.accepted = true
+                }
             } else {
                 if (event.key === Qt.Key_W) { keyW = true; event.accepted = true }
                 else if (event.key === Qt.Key_S) { keyS = true; event.accepted = true }
@@ -658,6 +690,13 @@ Window {
                 else if (event.key === Qt.Key_Space) { vehicleCtrl.setHandbrakeInput(false); event.accepted = true }
                 else if (event.key === Qt.Key_H) { vehicleCtrl.setHornInput(false); event.accepted = true }
                 else if (event.key === Qt.Key_B) { root.keyLookBehind = false; vehicleCtrl.setLookBehindInput(false); event.accepted = true }
+            } else if (relTarget === "on-foot") {
+                if (event.key === Qt.Key_W || event.key === Qt.Key_Up) { playerChar.setForwardInput(false); event.accepted = true }
+                else if (event.key === Qt.Key_S || event.key === Qt.Key_Down) { playerChar.setBackwardInput(false); event.accepted = true }
+                else if (event.key === Qt.Key_A || event.key === Qt.Key_Left) { playerChar.setLeftInput(false); event.accepted = true }
+                else if (event.key === Qt.Key_D || event.key === Qt.Key_Right) { playerChar.setRightInput(false); event.accepted = true }
+                else if (event.key === Qt.Key_Shift) { playerChar.setSprintInput(false); event.accepted = true }
+                else if (event.key === Qt.Key_Space) { playerChar.setJumpInput(false); event.accepted = true }
             } else {
                 if (event.key === Qt.Key_W) { keyW = false; event.accepted = true }
                 else if (event.key === Qt.Key_S) { keyS = false; event.accepted = true }
@@ -1251,13 +1290,13 @@ Window {
             objectName: "view3dItem"
             anchors.fill: parent
             visible: !root.isRaceModeActive
-            camera: (root.drivingMode && vehicleCtrl && vehicleCtrl.cameraMode === 1) ? cockpitCamera : camera
+            camera: (root.drivingMode && !root.onFootMode && vehicleCtrl && vehicleCtrl.cameraMode === 1) ? cockpitCamera : camera
             onCameraChanged: console.log("[Scene] view3d.camera changed to:", (camera === cockpitCamera ? "cockpitCamera" : "world camera"))
 
             Connections {
                 target: vehicleCtrl
                 function onCameraModeChanged() {
-                    if (root.drivingMode && vehicleCtrl) {
+                    if (root.drivingMode && !root.onFootMode && vehicleCtrl) {
                         if (vehicleCtrl.cameraMode === 1) {
                             view3d.camera = cockpitCamera
                         } else {
@@ -1358,7 +1397,11 @@ Window {
                                    ? Qt.vector3d(incidentPlayer.camX, incidentPlayer.camY, incidentPlayer.camZ)
                                    : (root.isMainMenu
                                       ? menuOrbitPos
-                                      : (root.drivingMode ? Qt.vector3d(vehicleCtrl.camPosX, vehicleCtrl.camPosY, vehicleCtrl.camPosZ) : root.camPos)))))
+                                      : (root.drivingMode
+                                         ? (root.onFootMode && typeof playerChar !== "undefined" && playerChar
+                                            ? Qt.vector3d(playerChar.camPosX, playerChar.camPosY, playerChar.camPosZ)
+                                            : Qt.vector3d(vehicleCtrl.camPosX, vehicleCtrl.camPosY, vehicleCtrl.camPosZ))
+                                         : root.camPos)))))
                 eulerRotation.y: root.carViewerMode
                           ? (root.carViewerDisplayMode === 5
                              ? 0.0
@@ -1371,7 +1414,9 @@ Window {
                                    ? incidentPlayer.camYaw
                                    : (root.isMainMenu
                                       ? (-menuOrbitYaw + root.menuMouseX * 2.0)
-                                      : (root.drivingMode ? -vehicleCtrl.camYaw : root.yaw)))))
+                                      : (root.drivingMode
+                                         ? (root.onFootMode && typeof playerChar !== "undefined" && playerChar ? playerChar.camYaw : -vehicleCtrl.camYaw)
+                                         : root.yaw)))))
 
                 PerspectiveCamera {
                     id: camera
@@ -1385,8 +1430,10 @@ Window {
                                        ? incidentPlayer.camPitch
                                        : (root.isMainMenu
                                           ? (-16.0 - root.menuMouseY * 1.5)
-                                          : (root.drivingMode ? vehicleCtrl.camPitch : root.pitch)))))
-                    clipNear: (root.carViewerMode && (root.carViewerDisplayMode === 5 || root.carViewerDisplayMode === 6)) ? 0.05 : ((root.drivingMode && vehicleCtrl && vehicleCtrl.cameraMode === 1) ? 0.05 : 0.15)
+                                          : (root.drivingMode
+                                             ? (root.onFootMode && typeof playerChar !== "undefined" && playerChar ? playerChar.camPitch : vehicleCtrl.camPitch)
+                                             : root.pitch)))))
+                    clipNear: (root.carViewerMode && (root.carViewerDisplayMode === 5 || root.carViewerDisplayMode === 6)) ? 0.05 : ((root.drivingMode && !root.onFootMode && vehicleCtrl && vehicleCtrl.cameraMode === 1) ? 0.05 : 0.15)
                     clipFar: 3000
                     fieldOfView: root.carViewerMode
                               ? (root.carViewerDisplayMode === 5 ? 75 : (root.carViewerDisplayMode === 6 ? 50 : 44))
@@ -1396,7 +1443,9 @@ Window {
                                     ? missionSystem.revealCamFov
                                     : (root.isIncident3DActive
                                        ? incidentPlayer.camFov
-                                       : (root.isMainMenu ? 62 : (root.drivingMode ? vehicleCtrl.camFov : (gameManager ? gameManager.fovSetting : 65))))))
+                                       : (root.isMainMenu ? 62 : (root.drivingMode
+                                                                  ? (root.onFootMode && typeof playerChar !== "undefined" && playerChar ? playerChar.camFov : vehicleCtrl.camFov)
+                                                                  : (gameManager ? gameManager.fovSetting : 65))))))
                     frustumCullingEnabled: true
                 }
             }
@@ -2795,7 +2844,159 @@ Window {
                         mfdScreenMat: mfdScreenMat
                         radioScreenMat: radioScreenMat
                     }
+
+                    // Seated Driver (RHD front right seat) - visible from exterior & side angles; upper head hidden in cockpit eye cam
+                    HumanoidModel {
+                        id: seatedDriverVisual
+                        visible: (!vehicleCtrl || vehicleCtrl.driverSeated) && !root.carViewerMode
+                        position: Qt.vector3d(0.38, 0.42, 0.08)
+                        seatedPose: true
+                        hideHeadAndUpperTorso: vehicleCtrl && vehicleCtrl.cameraMode === 1
+                        shirtColor: "#1d4ed8"
+                        pantsColor: "#0f172a"
+                        skinColor: "#b8764c"
+                    }
+
+                    // Seated Rescue Passengers (Up to 4 seats inside cabin)
+                    Repeater3D {
+                        model: (typeof npcSystem !== "undefined" && npcSystem) ? npcSystem.seatedPassengers : []
+                        delegate: HumanoidModel {
+                            visible: !root.carViewerMode
+                            position: Qt.vector3d(modelData.seatX, modelData.seatY, modelData.seatZ)
+                            seatedPose: true
+                            shirtColor: modelData.shirtColor
+                            pantsColor: modelData.pantsColor
+                            skinColor: modelData.skinColor
+                            hairColor: modelData.hairColor
+                        }
+                    }
                 }
+            }
+
+            // RAMESH ON-FOOT THIRD-PERSON CHARACTER
+            HumanoidModel {
+                id: onFootPlayerVisual
+                visible: !root.carViewerMode && typeof playerChar !== "undefined" && playerChar && playerChar.visibleOnFoot
+                position: playerChar ? Qt.vector3d(playerChar.posX, playerChar.posY, playerChar.posZ) : Qt.vector3d(0, 0, 0)
+                eulerRotation.y: playerChar ? -playerChar.yawDeg : 0.0
+                shirtColor: "#1d4ed8"
+                pantsColor: "#0f172a"
+                skinColor: "#b8764c"
+                hairColor: "#18181b"
+                seatedPose: false
+                animState: playerChar ? playerChar.animState : 0
+                armSwingL: playerChar ? playerChar.armSwingL : 0.0
+                armSwingR: playerChar ? playerChar.armSwingR : 0.0
+                legSwingL: playerChar ? playerChar.legSwingL : 0.0
+                legSwingR: playerChar ? playerChar.legSwingR : 0.0
+                torsoLeanDeg: playerChar ? playerChar.torsoLeanDeg : 0.0
+                pelvisOffsetY: playerChar ? playerChar.pelvisOffsetY : 0.0
+            }
+
+            // WORLD NPC CHARACTERS (Waiting / Following / Navigating / Performing Task / Hurt)
+            Repeater3D {
+                model: (!root.carViewerMode && typeof npcSystem !== "undefined" && npcSystem) ? npcSystem.worldNpcs : []
+                delegate: Node {
+                    position: Qt.vector3d(modelData.x, modelData.y, modelData.z)
+                    eulerRotation.y: -modelData.yawDeg
+                    HumanoidModel {
+                        shirtColor: modelData.shirtColor
+                        pantsColor: modelData.pantsColor
+                        skinColor: modelData.skinColor
+                        hairColor: modelData.hairColor
+                        charScale: modelData.scale
+                        animState: modelData.animState
+                        armSwingL: modelData.armSwingL
+                        armSwingR: modelData.armSwingR
+                        legSwingL: modelData.legSwingL
+                        legSwingR: modelData.legSwingR
+                        torsoLeanDeg: modelData.torsoLeanDeg
+                        pelvisOffsetY: modelData.pelvisOffsetY
+                    }
+                    // Role / Task indicator Halo above NPC head
+                    Model {
+                        position: Qt.vector3d(0, 1.98, 0)
+                        scale: Qt.vector3d(0.0022, 0.0005, 0.0022)
+                        source: "#Cylinder"
+                        materials: [
+                            PrincipledMaterial {
+                                baseColor: modelData.isInjured ? "#ef4444" : (modelData.showTaskBar ? "#a855f7" : modelData.badgeColor)
+                                emissiveFactor: modelData.isInjured ? Qt.vector3d(1.2, 0.1, 0.1) : Qt.vector3d(0.2, 0.6, 0.9)
+                                lighting: PrincipledMaterial.NoLighting
+                            }
+                        ]
+                    }
+                }
+            }
+
+            // NPC INTERACTIVE TASK PROPS (Shutters, Barricades, Terminals, Debris, Flares, Stretcher)
+            Repeater3D {
+                model: (!root.carViewerMode && typeof npcTaskSystem !== "undefined" && npcTaskSystem) ? npcTaskSystem.worldTaskProps : []
+                delegate: Node {
+                    position: Qt.vector3d(modelData.x, modelData.y, modelData.z)
+                    // Prop visual keyed by task type & progress
+                    Model {
+                        visible: modelData.type === "OpenGateOrShutter"
+                        position: Qt.vector3d(0, 1.2 + modelData.progress * 2.1, 0)
+                        scale: Qt.vector3d(0.028, 0.022, 0.0025)
+                        source: "#Cube"
+                        materials: [PrincipledMaterial { baseColor: modelData.completed ? "#16a34a" : "#64748b"; roughness: 0.5; metalness: 0.6 }]
+                    }
+                    Model {
+                        visible: modelData.type === "PushBarricade"
+                        position: Qt.vector3d(modelData.progress * 2.4, 0.65, 0)
+                        scale: Qt.vector3d(0.024, 0.013, 0.007)
+                        source: "#Cube"
+                        materials: [PrincipledMaterial { baseColor: modelData.completed ? "#475569" : "#ea580c"; roughness: 0.7 }]
+                    }
+                    Model {
+                        visible: modelData.type === "HackPanel"
+                        position: Qt.vector3d(0, 1.15, 0)
+                        scale: Qt.vector3d(0.006, 0.015, 0.004)
+                        source: "#Cube"
+                        materials: [PrincipledMaterial { baseColor: modelData.completed ? "#22c55e" : "#0ea5e9"; emissiveFactor: modelData.completed ? Qt.vector3d(0.2, 1.2, 0.4) : Qt.vector3d(0.1, 0.6, 1.2) }]
+                    }
+                    Model {
+                        visible: modelData.type === "ClearDebris" && !modelData.completed
+                        position: Qt.vector3d(0, 0.45 * (1.0 - modelData.progress * 0.7), 0)
+                        scale: Qt.vector3d(0.022 * (1.0 - modelData.progress * 0.5), 0.009 * (1.0 - modelData.progress * 0.6), 0.020)
+                        source: "#Cube"
+                        materials: [PrincipledMaterial { baseColor: "#78716c"; roughness: 0.9 }]
+                    }
+                    Model {
+                        visible: modelData.type === "FireFlare"
+                        position: Qt.vector3d(0, 0.35, 0)
+                        scale: Qt.vector3d(0.0035, 0.007, 0.0035)
+                        source: "#Cylinder"
+                        materials: [PrincipledMaterial { baseColor: modelData.completed ? "#fb923c" : "#e2e8f0"; emissiveFactor: modelData.completed ? Qt.vector3d(2.5, 0.7, 0.2) : Qt.vector3d(0.1, 0.1, 0.1) }]
+                    }
+                    Model {
+                        visible: modelData.type === "TreatInjured" || modelData.type === "RepairCar" || modelData.type === "TalkToPerson" || modelData.type === "CarryStretcher"
+                        position: Qt.vector3d(0, 0.06, 0)
+                        scale: Qt.vector3d(0.018, 0.0008, 0.018)
+                        source: "#Cylinder"
+                        materials: [PrincipledMaterial {
+                            baseColor: modelData.completed ? "#22c55e" : "#38bdf8"
+                            opacity: modelData.completed ? 0.25 : 0.65
+                            alphaMode: PrincipledMaterial.Blend
+                            lighting: PrincipledMaterial.NoLighting
+                        }]
+                    }
+                }
+            }
+
+            // NAVIGATION GRID & NPC PATH DEBUG OVERLAY (F15)
+            Model {
+                id: navGridDebugModel
+                visible: !root.carViewerMode && typeof navSystem !== "undefined" && navSystem && navSystem.debugOverlayVisible
+                geometry: (typeof navSystem !== "undefined" && navSystem) ? navSystem.debugGeometry : null
+                materials: [
+                    PrincipledMaterial {
+                        vertexColorsEnabled: true
+                        lighting: PrincipledMaterial.NoLighting
+                        cullMode: Material.NoCulling
+                    }
+                ]
             }
 
             // Car Viewer Studio Setup (F12) - Isolated studio turntable with 3 lights & neutral ground
@@ -3008,10 +3209,11 @@ Window {
 
         MouseArea {
             anchors.fill: parent
-            hoverEnabled: root.isMainMenu
+            hoverEnabled: root.isMainMenu || (root.drivingMode && root.onFootMode)
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             property real lastX: 0
             property real lastY: 0
+            property bool hasHoverInit: false
 
             onPressed: function(mouse) {
                 inputItem.forceActiveFocus()
@@ -3036,9 +3238,17 @@ Window {
                 }
 
                 if (root.drivingMode) {
+                    if (!hasHoverInit) {
+                        lastX = mouse.x
+                        lastY = mouse.y
+                        hasHoverInit = true
+                        return
+                    }
                     var dx = mouse.x - lastX
                     var dy = mouse.y - lastY
-                    if (vehicleCtrl.cameraMode === 1) {
+                    if (root.onFootMode && typeof playerChar !== "undefined" && playerChar) {
+                        playerChar.addMouseLook(-dx * 0.22, -dy * 0.22)
+                    } else if (vehicleCtrl.cameraMode === 1) {
                         // First-Person Cockpit Head Look (+-100 deg yaw, -40..+40 deg pitch)
                         if (mouse.buttons & (Qt.LeftButton | Qt.RightButton)) {
                             vehicleCtrl.addCockpitMouseLook(dx * 0.22, -dy * 0.22)
@@ -3241,16 +3451,34 @@ Window {
             }
 
             if (root.drivingMode) {
-                vehicleCtrl.update(dt, root.keyLookBehind)
-                landmarkAudit.updatePlayerTrigger(vehicleCtrl.posX, vehicleCtrl.posY, vehicleCtrl.posZ, vehicleCtrl.speedKmh, dt)
-                missionSystem.update(vehicleCtrl.posX, vehicleCtrl.posY, vehicleCtrl.posZ, vehicleCtrl.speedKmh, dt)
-                minimap.update(vehicleCtrl.posX, vehicleCtrl.posY, vehicleCtrl.posZ, vehicleCtrl.yawDeg, vehicleCtrl.speedKmh, dt)
-                if (root.showCollisionDebug) {
-                    collisionDebugGeo.updateDebugMesh(vehicleCtrl)
+                if (typeof playerChar !== "undefined" && playerChar) {
+                    playerChar.tick(dt)
                 }
-                tileManager.updateCameraView(vehicleCtrl.camPosX, vehicleCtrl.camPosY, vehicleCtrl.camPosZ, vehicleCtrl.camYaw, vehicleCtrl.camPitch, root.width, root.height, 60.0)
-                streetFurniture.updateCamera(vehicleCtrl.camPosX, vehicleCtrl.camPosY, vehicleCtrl.camPosZ)
-                trafficSystem.tick(dt, vehicleCtrl.posX, vehicleCtrl.posY, vehicleCtrl.posZ, true)
+                if (typeof npcSystem !== "undefined" && npcSystem) {
+                    npcSystem.tick(dt)
+                }
+                if (typeof npcTaskSystem !== "undefined" && npcTaskSystem) {
+                    npcTaskSystem.tick(dt)
+                }
+                vehicleCtrl.update(dt, root.onFootMode ? false : root.keyLookBehind)
+                if (root.onFootMode && typeof playerChar !== "undefined" && playerChar) {
+                    landmarkAudit.updatePlayerTrigger(playerChar.posX, playerChar.posY, playerChar.posZ, playerChar.speedMs * 3.6, dt)
+                    missionSystem.update(playerChar.posX, playerChar.posY, playerChar.posZ, playerChar.speedMs * 3.6, dt)
+                    minimap.update(playerChar.posX, playerChar.posY, playerChar.posZ, playerChar.yawDeg, playerChar.speedMs * 3.6, dt)
+                    tileManager.updateCameraView(playerChar.camPosX, playerChar.camPosY, playerChar.camPosZ, playerChar.camYaw, playerChar.camPitch, root.width, root.height, 60.0)
+                    streetFurniture.updateCamera(playerChar.camPosX, playerChar.camPosY, playerChar.camPosZ)
+                    trafficSystem.tick(dt, playerChar.posX, playerChar.posY, playerChar.posZ, true)
+                } else {
+                    landmarkAudit.updatePlayerTrigger(vehicleCtrl.posX, vehicleCtrl.posY, vehicleCtrl.posZ, vehicleCtrl.speedKmh, dt)
+                    missionSystem.update(vehicleCtrl.posX, vehicleCtrl.posY, vehicleCtrl.posZ, vehicleCtrl.speedKmh, dt)
+                    minimap.update(vehicleCtrl.posX, vehicleCtrl.posY, vehicleCtrl.posZ, vehicleCtrl.yawDeg, vehicleCtrl.speedKmh, dt)
+                    if (root.showCollisionDebug) {
+                        collisionDebugGeo.updateDebugMesh(vehicleCtrl)
+                    }
+                    tileManager.updateCameraView(vehicleCtrl.camPosX, vehicleCtrl.camPosY, vehicleCtrl.camPosZ, vehicleCtrl.camYaw, vehicleCtrl.camPitch, root.width, root.height, 60.0)
+                    streetFurniture.updateCamera(vehicleCtrl.camPosX, vehicleCtrl.camPosY, vehicleCtrl.camPosZ)
+                    trafficSystem.tick(dt, vehicleCtrl.posX, vehicleCtrl.posY, vehicleCtrl.posZ, true)
+                }
             } else {
                 var radYaw = root.yaw * Math.PI / 180.0
                 var radPitch = root.pitch * Math.PI / 180.0
@@ -4939,6 +5167,14 @@ Window {
             root.showFullMap = !root.showFullMap
             if (root.showFullMap) minimapView.refreshCanvases()
         }
+    }
+
+    // On-Foot Vitals, Contextual [E] Prompt, NPC Cabin Roster & F15 Nav Debug Badge
+    OnFootNpcOverlay {
+        id: onFootNpcOverlay
+        z: 54
+        isGameplayVisible: root.isGameplayVisible && !root.carViewerMode && !root.galleryMode && !root.isCutsceneActive
+        onFootMode: root.onFootMode
     }
 
     // Main Menu, Story/Explore Submenus, Story Slides, Incident Cinematic, Briefing, Pause & Settings

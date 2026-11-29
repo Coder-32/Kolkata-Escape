@@ -394,8 +394,12 @@ void RaceCollisionSystem::resolveVehicleStaticCollisions(RaceVehicle &v, float d
         }
     };
 
-    // 1. Ground-level obstacles ONLY when car is below flyover deck height (< 2.5 m)
-    if (v.m_y < 2.5f) {
+    ElevationSystem::SurfaceInfo carSurf;
+    m_loader->elevationSystem().getSurfaceHeight(v.m_x, v.m_z, v.m_y + 0.35f, &carSurf);
+    const bool onFlyoverOrRamp = carSurf.isBridge || carSurf.isRamp || (v.m_y >= 0.45f);
+
+    // 1. Ground-level obstacles ONLY when car is actually at ground level (not on a flyover or ramp)
+    if (!onFlyoverOrRamp) {
         // Campus perimeter walls (Gate 3 is open!)
         for (const auto &seg : m_campusWallSegments) {
             if (std::hypot(v.m_x - seg.p1.x(), v.m_z - seg.p1.y()) < 22.0f ||
@@ -554,11 +558,30 @@ void RaceCollisionSystem::resolveVehicleStaticCollisions(RaceVehicle &v, float d
                         const float trim0 = (k == 0 && nodeDegrees.value(e.fromNode, 1) >= 3) ? 9.0f : 2.0f;
                         const float trim1 = (k + 1 == e.points.size() - 1 && nodeDegrees.value(e.toNode, 1) >= 3) ? 9.0f : 2.0f;
                         if (distAlong < trim0 || distAlong > l - trim1) continue;
-                        const float d = std::hypot(mapX - (ax + t * dx), mapY - (ay + t * dy));
-                        if (d < 0.95f) {
+                        const float cx = ax + t * dx, cy = ay + t * dy;
+                        const float offX = mapX - cx, offY = mapY - cy;
+                        const float d = std::hypot(offX, offY);
+                        if (d < 0.98f) {
                             hitDivider = true;
-                            v.m_camBumpY = std::max(v.m_camBumpY, 0.14f);
-                            v.m_camShake = std::max(v.m_camShake, 0.25f);
+                            v.m_camBumpY = std::max(v.m_camBumpY, 0.12f);
+                            v.m_camShake = std::max(v.m_camShake, 0.20f);
+                            // Smoothly push car off median back into its lane so it never gets stuck on divider
+                            float nxW = 0.0f, nzW = 0.0f;
+                            if (d > 1e-3f) {
+                                nxW = offX / d;
+                                nzW = -(offY / d);
+                            } else {
+                                nxW = -dy / l;
+                                nzW = -(dx / l);
+                            }
+                            const float push = std::min(0.16f, 0.98f - d);
+                            v.m_x += nxW * push;
+                            v.m_z += nzW * push;
+                            const float vn = v.m_vx * nxW + v.m_vz * nzW;
+                            if (vn < 0.0f) {
+                                v.m_vx -= 1.25f * vn * nxW;
+                                v.m_vz -= 1.25f * vn * nzW;
+                            }
                             break;
                         }
                     }
@@ -567,8 +590,8 @@ void RaceCollisionSystem::resolveVehicleStaticCollisions(RaceVehicle &v, float d
         }
     }
 
-    // 3. Trees & poles (elevation-filtered)
-    {
+    // 3. Trees & poles (strictly skipped on flyover ramps/bridges so ground trees below never clip ramps)
+    if (!onFlyoverOrRamp) {
         const int gx = std::clamp(static_cast<int>((v.m_x - kGridMin) / kGridCell), 0, kGridDim - 1);
         const int gz = std::clamp(static_cast<int>((v.m_z - kGridMin) / kGridCell), 0, kGridDim - 1);
         for (int dz = -1; dz <= 1; ++dz) {

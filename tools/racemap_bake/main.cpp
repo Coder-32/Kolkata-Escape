@@ -154,9 +154,10 @@ int main(int argc, char *argv[]) {
         return f;
     };
 
-    // Mark roads
+    // Mark roads (and keep flyover/ramp corridors clear of trees/lamps/infill buildings)
     for (int ei = 0; ei < edges.size(); ++ei) {
         const RoadEdge &e = edges[ei];
+        const bool isElev = elev.isElevatedOrRampEdge(ei);
         const float halfW = ElevationSystem::roadWidthForEdge(e) * 0.5f + 2.8f;
         for (int k = 0; k + 1 < e.points.size(); ++k) {
             const float ax = static_cast<float>(e.points[k].x());
@@ -167,7 +168,12 @@ int main(int argc, char *argv[]) {
             const int steps = std::max(1, static_cast<int>(std::ceil(len / 6.0f)));
             for (int s = 0; s <= steps; ++s) {
                 const float t = static_cast<float>(s) / static_cast<float>(steps);
-                markCircle(ax + (bx - ax) * t, ay + (by - ay) * t, halfW, OccRoad);
+                const float px = ax + (bx - ax) * t;
+                const float py = ay + (by - ay) * t;
+                markCircle(px, py, halfW, OccRoad);
+                if (isElev) {
+                    markCircle(px, py, halfW + 7.5f, OccRail);
+                }
             }
         }
     }
@@ -414,27 +420,6 @@ int main(int argc, char *argv[]) {
                             const uint8_t colIdx = static_cast<uint8_t>(hashU32(rng) % 6u);
                             infills.push_back({bxC, -byC, hwB, hdB, htB, -roadYawRad, sty, colIdx, {0, 0}});
                             markCircle(bxC, byC, std::max(hwB, hdB) + 1.8f, OccBuilding);
-
-                            // Compound boundary wall fronting the plot (leaving a 3m gate gap occasionally)
-                            if (rand01(rng) < 0.72f) {
-                                const float wallDist = halfW + 3.8f;
-                                const float wx0 = mx + nx * sideF * wallDist - tx * 6.0f;
-                                const float wy0 = my + ny * sideF * wallDist - ty * 6.0f;
-                                const float wx1 = mx + nx * sideF * wallDist + tx * 6.0f;
-                                const float wy1 = my + ny * sideF * wallDist + ty * 6.0f;
-                                bool wallClear = true;
-                                for (int wi = 0; wi <= 4; ++wi) {
-                                    const float wt = static_cast<float>(wi) * 0.25f;
-                                    if (minRoadClearance(wx0 + (wx1 - wx0) * wt, wy0 + (wy1 - wy0) * wt) < 2.5f) {
-                                        wallClear = false;
-                                        break;
-                                    }
-                                }
-                                if (wallClear) {
-                                    const uint8_t wKind = (rand01(rng) < 0.25f) ? 1 : 0;
-                                    walls.push_back({wx0, -wy0, wx1, -wy1, 1.75f, wKind, {0, 0, 0}});
-                                }
-                            }
                         }
                     }
                 }

@@ -1,10 +1,10 @@
 {
-    "avenueTrees": 13428,
-    "bakeTimeMs": 2468,
-    "compoundWalls": 5449,
+    "avenueTrees": 12978,
+    "bakeTimeMs": 2217,
+    "compoundWalls": 0,
     "deadEndBarriers": 3626,
-    "infillBuildings": 7906,
-    "parkedVehicles": 198,
+    "infillBuildings": 7763,
+    "parkedVehicles": 163,
     "skylineBlocks": 360,
-    "streetLamps": 20876
+    "streetLamps": 20271
 }

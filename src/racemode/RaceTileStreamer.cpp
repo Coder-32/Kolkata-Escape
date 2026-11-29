@@ -36,7 +36,7 @@ public:
         }
         const float yTop = yBase + height;
 
-        // 4 vertical walls
+        // 4 vertical walls (outward-facing CCW winding)
         for (int e = 0; e < 4; ++e) {
             const int ne = (e + 1) % 4;
             const float dx = wx[ne] - wx[e];
@@ -50,17 +50,17 @@ public:
             mesh.addVertex({wx[ne], yBase, wz[ne], nx, 0, nz, 1.0f, 0.0f, cr * wallMul, cg * wallMul, cb * wallMul, 1.0f, 0.0f, 0.0f});
             mesh.addVertex({wx[ne], yTop,  wz[ne], nx, 0, nz, 1.0f, 1.0f, cr, cg, cb, 1.0f, 0.0f, 0.0f});
             mesh.addVertex({wx[e],  yTop,  wz[e],  nx, 0, nz, 0.0f, 1.0f, cr, cg, cb, 1.0f, 0.0f, 0.0f});
-            mesh.addTriangle(base + 0, base + 1, base + 2);
-            mesh.addTriangle(base + 0, base + 2, base + 3);
+            mesh.addTriangle(base + 0, base + 2, base + 1);
+            mesh.addTriangle(base + 0, base + 3, base + 2);
         }
 
-        // Flat terrace roof
+        // Flat terrace roof (upward +Y winding)
         const uint32_t rBase = static_cast<uint32_t>(mesh.vertices.size());
         for (int i = 0; i < 4; ++i) {
             mesh.addVertex({wx[i], yTop, wz[i], 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, cr * 0.72f, cg * 0.72f, cb * 0.72f, 1.0f, 0.0f, 0.0f});
         }
-        mesh.addTriangle(rBase + 0, rBase + 1, rBase + 2);
-        mesh.addTriangle(rBase + 0, rBase + 2, rBase + 3);
+        mesh.addTriangle(rBase + 0, rBase + 2, rBase + 1);
+        mesh.addTriangle(rBase + 0, rBase + 3, rBase + 2);
     }
 
     static void appendWallRibbon(MeshData &mesh, float x0, float z0, float x1, float z1,
@@ -381,10 +381,11 @@ public:
                     const RoadEdge &other = edges[ri];
                     if (other.highway == "footway" || other.highway == "path" || other.highway == "steps") continue;
                     const float otherHw = ElevationSystem::roadWidthForEdge(other) * 0.5f;
+                    const float extraClear = elevation.isElevatedOrRampEdge(ri) ? 10.0f : 3.8f;
                     for (int s = 0; s + 1 < other.points.size(); ++s) {
                         if (segDist2D(x0, y0, x1, y1,
                                       static_cast<float>(other.points[s].x()), static_cast<float>(other.points[s].y()),
-                                      static_cast<float>(other.points[s + 1].x()), static_cast<float>(other.points[s + 1].y())) < otherHw + 3.8f) {
+                                      static_cast<float>(other.points[s + 1].x()), static_cast<float>(other.points[s + 1].y())) < otherHw + extraClear) {
                             crosses = true;
                             break;
                         }
@@ -394,7 +395,7 @@ public:
                 if (crosses) continue;
 
                 const bool yellow = (blockIdx % 2 == 0);
-                appendWallRibbon(structMesh, x0, -y0, x1, -y1, 0.24f, 0.17f,
+                appendWallRibbon(structMesh, x0, -y0, x1, -y1, 0.16f, 0.17f,
                                  yellow ? 0.92f : 0.16f,
                                  yellow ? 0.72f : 0.17f,
                                  yellow ? 0.12f : 0.19f);
@@ -498,8 +499,8 @@ public:
                 bMesh.addVertex({wx[ne], yBase,  wz[ne], nx, 0, nz, uGf,  0.0f, cr, cg, cb, 1.0f, uv1x0, yBase});
                 bMesh.addVertex({wx[ne], ySplit, wz[ne], nx, 0, nz, uGf,  vGf,  cr, cg, cb, 1.0f, uv1x1, ySplit});
                 bMesh.addVertex({wx[e],  ySplit, wz[e],  nx, 0, nz, 0.0f, vGf,  cr, cg, cb, 1.0f, uv1x1, ySplit});
-                addTri(gfSlot, vb, vb + 1, vb + 2);
-                addTri(gfSlot, vb, vb + 2, vb + 3);
+                addTri(gfSlot, vb, vb + 2, vb + 1);
+                addTri(gfSlot, vb, vb + 3, vb + 2);
 
                 // Upper floors: FacadeAtlas (slot 0)
                 if (yTop > ySplit + 0.5f) {
@@ -510,20 +511,20 @@ public:
                     bMesh.addVertex({wx[ne], ySplit, wz[ne], nx, 0, nz, uUp,  0.0f, cr, cg, cb, 1.0f, uv1x1, ySplit});
                     bMesh.addVertex({wx[ne], yTop,   wz[ne], nx, 0, nz, uUp,  vUp,  cr, cg, cb, 1.0f, varIdx + 0.45f, yTop});
                     bMesh.addVertex({wx[e],  yTop,   wz[e],  nx, 0, nz, 0.0f, vUp,  cr, cg, cb, 1.0f, varIdx + 0.45f, yTop});
-                    addTri(0, ub, ub + 1, ub + 2);
-                    addTri(0, ub, ub + 2, ub + 3);
+                    addTri(0, ub, ub + 2, ub + 1);
+                    addTri(0, ub, ub + 3, ub + 2);
                 }
             }
 
-            // Roof (concrete slot 2 or terracotta slot 3)
+            // Roof (concrete slot 2 or terracotta slot 3, upward +Y winding)
             const int rSlot = (b.colorIdx % 3 == 2) ? 3 : 2;
             const uint32_t rb = static_cast<uint32_t>(bMesh.vertices.size());
             for (int i = 0; i < 4; ++i) {
                 bMesh.addVertex({wx[i], yTop, wz[i], 0, 1, 0,
                                  wx[i] * 0.15f, wz[i] * 0.15f, cr * 0.78f, cg * 0.78f, cb * 0.78f, 1.0f, 0.0f, yTop});
             }
-            addTri(rSlot, rb, rb + 1, rb + 2);
-            addTri(rSlot, rb, rb + 2, rb + 3);
+            addTri(rSlot, rb, rb + 2, rb + 1);
+            addTri(rSlot, rb, rb + 3, rb + 2);
         }
 
         if (!anyAdded || bMesh.vertices.empty()) return;

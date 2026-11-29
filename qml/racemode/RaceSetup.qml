@@ -295,8 +295,8 @@ Rectangle {
                         anchors.margins: 10
                         spacing: 3
                         Text { text: "CONTROLS (2 PLAYERS, 1 KEYBOARD)"; color: "#FBBF24"; font.pixelSize: 11; font.bold: true; font.family: "Consolas" }
-                        Text { text: "P1: WASD | SPACE Drift | E Nitro | Q Buy(30c) | F EMP(50c) | G Def(15c) | R Reset"; color: "#FCA5A5"; font.pixelSize: 9; font.family: "Consolas" }
-                        Text { text: "P2: ARROWS | ENTER Drift | NUM0 Nitro | RSH Buy | RCT EMP | NUM1/RALT Def | BKSP"; color: "#93C5FD"; font.pixelSize: 9; font.family: "Consolas" }
+                        Text { text: "P1: WASD | SPACE Drift | E Nitro | Q Buy(30c) | F EMP(50c) | G Def(15c) | C/TAB Cam | R Reset"; color: "#FCA5A5"; font.pixelSize: 9; font.family: "Consolas" }
+                        Text { text: "P2: ARROWS | ENTER Drift | NUM0 Nitro | RSH Buy | RCT EMP | NUM1 Def | NUM./ / Cam | BKSP"; color: "#93C5FD"; font.pixelSize: 9; font.family: "Consolas" }
                         Text { text: "Shop: 30c=+35% Nitro | 50c=EMP (-18% spd, 5s, 20s CD) | 15c=Counter EMP"; color: "#FDE047"; font.pixelSize: 9; font.family: "Consolas" }
                         Text { text: "Finish: Enter Jadavpur University Gate No. 3 first!"; color: "#A7F3D0"; font.pixelSize: 9; font.family: "Consolas" }
                     }

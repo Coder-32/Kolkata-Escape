@@ -154,9 +154,10 @@ int main(int argc, char *argv[]) {
         return f;
     };
 
-    // Mark roads
+    // Mark roads (and keep flyover/ramp corridors clear of trees/lamps/infill buildings)
     for (int ei = 0; ei < edges.size(); ++ei) {
         const RoadEdge &e = edges[ei];
+        const bool isElev = elev.isElevatedOrRampEdge(ei);
         const float halfW = ElevationSystem::roadWidthForEdge(e) * 0.5f + 2.8f;
         for (int k = 0; k + 1 < e.points.size(); ++k) {
             const float ax = static_cast<float>(e.points[k].x());
@@ -167,7 +168,12 @@ int main(int argc, char *argv[]) {
             const int steps = std::max(1, static_cast<int>(std::ceil(len / 6.0f)));
             for (int s = 0; s <= steps; ++s) {
                 const float t = static_cast<float>(s) / static_cast<float>(steps);
-                markCircle(ax + (bx - ax) * t, ay + (by - ay) * t, halfW, OccRoad);
+                const float px = ax + (bx - ax) * t;
+                const float py = ay + (by - ay) * t;
+                markCircle(px, py, halfW, OccRoad);
+                if (isElev) {
+                    markCircle(px, py, halfW + 7.5f, OccRail);
+                }
             }
         }
     }
@@ -381,36 +387,39 @@ int main(int argc, char *argv[]) {
 
                     // D) Procedural Infill Residential / Shop Buildings & Compound Walls
                     if (isResidential || isMajor) {
-                        const float bCenterDist = halfW + 9.2f;
+                        const float bCenterDist = halfW + 10.5f;
                         const float bxC = mx + nx * sideF * bCenterDist;
                         const float byC = my + ny * sideF * bCenterDist;
-                        const uint8_t f = queryOcc(bxC, byC, 5.5f);
-                        // Note: do NOT reject OccRoad in coarse 10m cell mask; verify exact sub-meter road clearance below!
+                        const uint8_t f = queryOcc(bxC, byC, 6.5f);
                         if (!(f & (OccBuilding | OccWater | OccRail | OccCampus | OccPark)) &&
-                            minRoadClearance(bxC, byC) > 4.6f) {
-                            const float hwB = 3.8f + rand01(rng) * 2.4f;
-                            const float hdB = 3.4f + rand01(rng) * 1.9f;
+                            minRoadClearance(bxC, byC) > 6.8f) {
+                            const float hwB = 3.6f + rand01(rng) * 2.2f;
+                            const float hdB = 3.2f + rand01(rng) * 1.7f;
+
+                            // Verify ALL 4 rotated corners of the building clear EVERY road & footpath (>= 2.6 m)
+                            const float cYaw = std::cos(roadYawRad);
+                            const float sYaw = std::sin(roadYawRad);
+                            bool cornersClear = true;
+                            for (int ci = 0; ci < 4; ++ci) {
+                                const float lx = (ci & 1) ? hwB : -hwB;
+                                const float ly = (ci & 2) ? hdB : -hdB;
+                                const float cxP = bxC + cYaw * lx - sYaw * ly;
+                                const float cyP = byC + sYaw * lx + cYaw * ly;
+                                if (minRoadClearance(cxP, cyP) < 2.6f ||
+                                    (queryOcc(cxP, cyP, 1.0f) & (OccWater | OccRail | OccCampus))) {
+                                    cornersClear = false;
+                                    break;
+                                }
+                            }
+                            if (!cornersClear) continue;
+
                             const uint8_t sty = isMajor ? ((rand01(rng) < 0.55f) ? 2 : 1)
                                                         : ((rand01(rng) < 0.25f) ? 2 : 0);
                             const float htB = (sty == 1) ? (9.5f + rand01(rng) * 5.0f)
                                                          : (4.2f + rand01(rng) * 4.2f);
                             const uint8_t colIdx = static_cast<uint8_t>(hashU32(rng) % 6u);
                             infills.push_back({bxC, -byC, hwB, hdB, htB, -roadYawRad, sty, colIdx, {0, 0}});
-                            markCircle(bxC, byC, std::max(hwB, hdB) + 1.5f, OccBuilding);
-
-                            // Compound boundary wall fronting the plot (leaving a 3m gate gap occasionally)
-                            if (rand01(rng) < 0.72f) {
-                                const float wallDist = halfW + 3.4f;
-                                const float wx0 = mx + nx * sideF * wallDist - tx * 6.5f;
-                                const float wy0 = my + ny * sideF * wallDist - ty * 6.5f;
-                                const float wx1 = mx + nx * sideF * wallDist + tx * 6.5f;
-                                const float wy1 = my + ny * sideF * wallDist + ty * 6.5f;
-                                if (minRoadClearance((wx0 + wx1) * 0.5f, (wy0 + wy1) * 0.5f) > 2.4f &&
-                                    minRoadClearance(wx0, wy0) > 2.0f && minRoadClearance(wx1, wy1) > 2.0f) {
-                                    const uint8_t wKind = (rand01(rng) < 0.25f) ? 1 : 0;
-                                    walls.push_back({wx0, -wy0, wx1, -wy1, 1.75f, wKind, {0, 0, 0}});
-                                }
-                            }
+                            markCircle(bxC, byC, std::max(hwB, hdB) + 1.8f, OccBuilding);
                         }
                     }
                 }
@@ -438,7 +447,7 @@ int main(int argc, char *argv[]) {
 
             // Ensure no unrelated non-incident road runs right past this tip (T-junction gap)
             int minCx = 0, maxCx = 0, minCy = 0, maxCy = 0;
-            grid.getCellRange(QRectF(mx - 12, my - 12, 24, 24), minCx, maxCx, minCy, maxCy);
+            grid.getCellRange(QRectF(mx - 16, my - 16, 32, 32), minCx, maxCx, minCy, maxCy);
             for (int cy = minCy; cy <= maxCy; ++cy) {
                 for (int cx = minCx; cx <= maxCx; ++cx) {
                     for (int oei : grid.roadCells[cy * grid.cols + cx]) {
@@ -447,7 +456,7 @@ int main(int argc, char *argv[]) {
                         for (int k = 0; k + 1 < oe.points.size(); ++k) {
                             if (distSqPointToSegment(mx, my,
                                                      static_cast<float>(oe.points[k].x()), static_cast<float>(oe.points[k].y()),
-                                                     static_cast<float>(oe.points[k + 1].x()), static_cast<float>(oe.points[k + 1].y())) < 64.0f) {
+                                                     static_cast<float>(oe.points[k + 1].x()), static_cast<float>(oe.points[k + 1].y())) < 196.0f) {
                                 return; // Connects visually near another road
                             }
                         }

@@ -10,16 +10,53 @@ Item {
     required property var raceMgr
     property color playerColor: vehicle ? vehicle.paintColor : "#EF4444"
 
-    // Subtle nitro speed-lines border glow
-    Rectangle {
+    // Dynamic Nitro speed-lines vignette & edge streaks
+    Item {
         anchors.fill: parent
         visible: vehicle && vehicle.nitroActive
-        color: "transparent"
-        border.color: "#5538BDF8"
-        border.width: 6
+        Rectangle {
+            anchors.fill: parent
+            color: "transparent"
+            border.color: "#7738BDF8"
+            border.width: 7
+        }
+        Rectangle {
+            anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
+            width: 24
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: "#4438BDF8" }
+                GradientStop { position: 1.0; color: "transparent" }
+            }
+        }
+        Rectangle {
+            anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom
+            width: 24
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: "transparent" }
+                GradientStop { position: 1.0; color: "#4438BDF8" }
+            }
+        }
     }
 
-    // Impact red flash + EMP purple electric vignette
+    // Slipstream / Drafting indicator badge
+    Rectangle {
+        visible: vehicle && vehicle.isDrafting && !vehicle.nitroActive
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 96
+        width: 176; height: 26; radius: 6
+        color: "#CC0369A1"
+        border.color: "#38BDF8"; border.width: 1
+        Text {
+            anchors.centerIn: parent
+            text: "SLIPSTREAM +NITRO"
+            color: "#E0F2FE"; font.pixelSize: 11; font.bold: true; font.family: "Consolas"
+        }
+    }
+
+    // Impact red flash + EMP purple electric vignette & counter prompt
     Rectangle {
         anchors.fill: parent
         visible: vehicle && vehicle.impactFlash > 0.02
@@ -28,9 +65,22 @@ Item {
     Rectangle {
         anchors.fill: parent
         visible: vehicle && vehicle.empActive
-        color: Qt.rgba(0.62, 0.14, 0.92, vehicle ? (0.10 + vehicle.empPulseFlash * 0.20) : 0.0)
-        border.color: "#C084FC"
-        border.width: 5
+        color: Qt.rgba(0.62, 0.14, 0.92, vehicle ? (0.12 + vehicle.empPulseFlash * 0.22) : 0.0)
+        border.color: "#D8B4FE"
+        border.width: 6
+        Rectangle {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 128
+            width: 248; height: 30; radius: 6
+            color: "#DD4C1D95"
+            border.color: "#E9D5FF"; border.width: 1
+            Text {
+                anchors.centerIn: parent
+                text: vehicle ? ("EMP HIT! " + vehicle.empRemainingSec.toFixed(1) + "s  [" + (vehicle.playerIndex === 0 ? "G" : "NUM1") + "] COUNTER (15c)") : ""
+                color: "#FAF5FF"; font.pixelSize: 10; font.bold: true; font.family: "Consolas"
+            }
+        }
     }
 
     // Top-Left: Player Badge + Position (1st / 2nd)

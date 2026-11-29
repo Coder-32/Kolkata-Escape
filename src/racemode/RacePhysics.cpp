@@ -757,7 +757,23 @@ void RacePhysics::updateCamera(float dt, RaceVehicle &v, const RaceConfig &cfg) 
     const float shakeX = (v.m_camShake > 0.01f) ? (std::sin(v.m_wheelRollDeg * 0.37f) * v.m_camShake * 0.22f) : 0.0f;
     const float shakeY = (v.m_camShake > 0.01f) ? (std::cos(v.m_wheelRollDeg * 0.53f) * v.m_camShake * 0.16f) : 0.0f;
 
+    if (v.m_cameraMode == RaceVehicle::CameraCockpit) {
+        // Mode 2: First-Person RHD Driver's Cockpit
+        // In Kolkata, vehicles are Right-Hand Drive (+0.36m offset to right of vehicle center)
+        const float eyeFwd = -0.05f;
+        const float eyeRight = 0.36f;
+        v.m_camPosX = v.m_x + fwdX * eyeFwd + rgtX * eyeRight + shakeX * 0.4f;
+        v.m_camPosY = v.m_y + 1.15f + v.m_camBumpY + shakeY * 0.4f;
+        v.m_camPosZ = v.m_z + fwdZ * eyeFwd + rgtZ * eyeRight;
+        v.m_camYaw = -v.m_yawDeg;
+        v.m_camPitch = -4.5f + v.m_slopePitchDeg * 0.7f;
+        const float cockpitFov = 74.0f + spdRatio * 9.0f + (v.m_nitroActive ? 8.5f : 0.0f);
+        v.m_camFov += (cockpitFov - v.m_camFov) * std::min(1.0f, 8.0f * dt);
+        return;
+    }
+
     if (v.m_cameraMode == RaceVehicle::CameraHood) {
+        // Mode 1: Bonnet / Hood Camera
         v.m_camPosX = v.m_x + fwdX * 0.55f + shakeX;
         v.m_camPosY = v.m_y + 1.28f + v.m_camBumpY + shakeY;
         v.m_camPosZ = v.m_z + fwdZ * 0.55f;

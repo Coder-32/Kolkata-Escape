@@ -150,6 +150,50 @@ Node {
             source: "#Cube"
             materials: [glassMat]
         }
+        // Cockpit Dashboard (Authentic Kolkata RHD Layout)
+        Model {
+            position: Qt.vector3d(0, 0.78, -0.66)
+            scale: Qt.vector3d(0.0140, 0.0024, 0.0036)
+            source: "#Cube"
+            materials: [trimMat]
+        }
+        // Illuminated Digital Instrument Cluster & Speedometer
+        Model {
+            position: Qt.vector3d(0.36, 0.86, -0.62)
+            eulerRotation.x: 20
+            scale: Qt.vector3d(0.0022, 0.0010, 0.0005)
+            source: "#Cube"
+            materials: [nitroGlowMat]
+        }
+        // Center Rearview Mirror
+        Model {
+            position: Qt.vector3d(0, 1.12, -0.70)
+            scale: Qt.vector3d(0.0026, 0.0007, 0.0005)
+            source: "#Cube"
+            materials: [rimMat]
+        }
+        // 3-Spoke Sports Steering Wheel (RHD: X = +0.36m, Rotates dynamically with car steering)
+        Node {
+            position: Qt.vector3d(0.36, 0.86, -0.48)
+            eulerRotation.x: 24
+            eulerRotation.z: carRoot.steerAngleDeg * 3.4
+            Model {
+                source: "#Cylinder"
+                scale: Qt.vector3d(0.0028, 0.0003, 0.0028)
+                eulerRotation.x: 90
+                materials: [trimMat]
+            }
+            Model {
+                source: "#Cube"
+                scale: Qt.vector3d(0.0024, 0.0004, 0.0004)
+                materials: [rimMat]
+            }
+            Model {
+                source: "#Cube"
+                scale: Qt.vector3d(0.0004, 0.0024, 0.0004)
+                materials: [rimMat]
+            }
+        }
         // Side glass strips
         Model {
             position: Qt.vector3d(-0.745, 0.93, 0.22)

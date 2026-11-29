@@ -221,6 +221,7 @@ public:
 
     void setOnFootMode(bool onFoot);
     bool onFootMode() const { return m_onFootMode; }
+    bool resolveLocationCoords(const QString &idOrRole, float &outEast, float &outNorth) const;
 
     int missionCount() const { return static_cast<int>(m_missions.size()); }
     int missionIndex() const { return m_currentIndex; }

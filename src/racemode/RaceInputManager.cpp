@@ -234,11 +234,11 @@ bool RaceInputManager::handleKeyEvent(QKeyEvent *ke, bool pressed) {
             if (key == m_bindings[0].empAttackKey) m_state[0].empAttackPressed = true;
             if (key == m_bindings[0].empCounterKey) m_state[0].empCounterPressed = true;
             if (key == m_bindings[0].resetKey) m_state[0].resetPressed = true;
-            if (key == m_bindings[0].cameraKey) m_pendingCamCycle[0] = true;
+            if (key == m_bindings[0].cameraKey || key == Qt::Key_C) m_pendingCamCycle[0] = true;
 
             // Player 2 non-modifier one-shot actions
             if (key == m_bindings[1].resetKey) m_state[1].resetPressed = true;
-            if (key == m_bindings[1].cameraKey) m_pendingCamCycle[1] = true;
+            if (key == m_bindings[1].cameraKey || key == Qt::Key_Period || key == Qt::Key_PageDown) m_pendingCamCycle[1] = true;
 
             // Support custom remaps if user changed P2 nitro/counter to non-keypad keys
             if (!m_bindings[1].nitroRequiresKeypad && key == m_bindings[1].nitroKey) {

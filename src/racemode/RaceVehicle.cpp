@@ -119,7 +119,7 @@ QString RaceVehicle::gearString() const {
 }
 
 void RaceVehicle::setCameraMode(int mode) {
-    const int next = (mode == CameraHood) ? CameraHood : CameraChase;
+    const int next = (mode >= 0 && mode <= 2) ? mode : CameraChase;
     if (m_cameraMode != next) {
         m_cameraMode = next;
         if (AudioManager::instance()) {
@@ -130,7 +130,7 @@ void RaceVehicle::setCameraMode(int mode) {
 }
 
 void RaceVehicle::cycleCameraMode() {
-    setCameraMode((m_cameraMode + 1) % 2);
+    setCameraMode((m_cameraMode + 1) % 3);
 }
 
 void RaceVehicle::emitAllSignals() {

@@ -29,7 +29,7 @@ Window {
                                                (incidentPlayer.mode === 1 || incidentPlayer.mode === 2 || incidentPlayer.mode === 4)
     readonly property bool isBriefing: gameManager && gameManager.state === 2 && gameManager.introPhase === 3
     readonly property bool isCutsceneActive: typeof cutsceneSystem !== "undefined" && cutsceneSystem !== null && cutsceneSystem.active
-    readonly property bool isGameplayVisible: gameManager && (gameManager.state === 1 || gameManager.state === 3 || gameManager.state === 5)
+    readonly property bool isGameplayVisible: gameManager && (gameManager.state === 1 || gameManager.state === 3 || gameManager.state === 5) && !gameManager.finalBossEncounterActive
     readonly property bool isRaceModeActive: typeof raceManager !== "undefined" && raceManager !== null && raceManager.active
     readonly property bool onFootMode: (typeof playerChar !== "undefined" && playerChar) ? (playerChar.onFoot || playerChar.inVehicleTransition) : false
     onActiveChanged: {
@@ -1323,50 +1323,51 @@ Window {
                     ? finaleCamera
                     : ((root.drivingMode && !root.onFootMode && vehicleCtrl && vehicleCtrl.cameraMode === 1)
                        ? cockpitCamera : camera)
-            onCameraChanged: console.log("[Scene] view3d.camera changed to:", (camera === cockpitCamera ? "cockpitCamera" : "world camera"))
+            onCameraChanged: console.log("[Scene] view3d.camera changed to:",
+                                         (view3d.camera === finaleCamera ? "finaleCamera"
+                                          : (view3d.camera === cockpitCamera ? "cockpitCamera" : "world camera")),
+                                         "pos:", view3d.camera ? view3d.camera.scenePosition : "null",
+                                         "bossCenter:", gameManager ? gameManager.finalBossCenter : "null")
 
             Connections {
                 target: vehicleCtrl
                 function onCameraModeChanged() {
                     if (root.drivingMode && !root.onFootMode && vehicleCtrl) {
-                        if (vehicleCtrl.cameraMode === 1) {
-                            view3d.camera = cockpitCamera
-                        } else {
-                            view3d.camera = camera
-                        }
                         console.log("[Scene::Connections] cameraMode changed to:", vehicleCtrl.cameraMode,
-                                    "view3d.camera set to:", (view3d.camera === cockpitCamera ? "cockpitCamera" : "world camera"))
+                                    "active camera:", (view3d.camera === finaleCamera ? "finaleCamera"
+                                                       : (view3d.camera === cockpitCamera ? "cockpitCamera" : "world camera")))
                     }
                 }
             }
 
             environment: ExtendedSceneEnvironment {
-                backgroundMode: root.carViewerMode ? SceneEnvironment.Color : SceneEnvironment.SkyBox
-                clearColor: "#e2e8f0"
-                skyboxBlurAmount: 0.18
+                readonly property bool isFinale: Boolean(gameManager && gameManager.finalBossEncounterActive)
+                backgroundMode: (root.carViewerMode || isFinale) ? SceneEnvironment.Color : SceneEnvironment.SkyBox
+                clearColor: isFinale ? "#0b091c" : "#e2e8f0"
+                skyboxBlurAmount: isFinale ? 0.08 : 0.18
                 debugSettings: DebugSettings {
                     wireframeEnabled: root.carViewerMode && root.carViewerDisplayMode === 2
                 }
                 lightProbe: Texture {
                     textureData: ProceduralSkyTextureData {
-                        skyTopColor: root.isIncident3DActive ? incidentPlayer.skyTopColor : ((typeof eventScheduler !== "undefined" && eventScheduler && eventScheduler.skyOverrideActive) ? eventScheduler.skyTopOverride : (root.isMainMenu ? "#46709F" : "#547fae"))
-                        skyHorizonColor: root.isIncident3DActive ? incidentPlayer.skyHorizonColor : ((typeof eventScheduler !== "undefined" && eventScheduler && eventScheduler.skyOverrideActive) ? eventScheduler.skyHorOverride : (root.isMainMenu ? "#F2C98A" : "#e6d4bc"))
+                        skyTopColor: (gameManager && gameManager.finalBossEncounterActive) ? "#0b091c" : (root.isIncident3DActive ? incidentPlayer.skyTopColor : ((typeof eventScheduler !== "undefined" && eventScheduler && eventScheduler.skyOverrideActive) ? eventScheduler.skyTopOverride : (root.isMainMenu ? "#46709F" : "#547fae")))
+                        skyHorizonColor: (gameManager && gameManager.finalBossEncounterActive) ? "#2c1638" : (root.isIncident3DActive ? incidentPlayer.skyHorizonColor : ((typeof eventScheduler !== "undefined" && eventScheduler && eventScheduler.skyOverrideActive) ? eventScheduler.skyHorOverride : (root.isMainMenu ? "#F2C98A" : "#e6d4bc")))
                         skyCurve: 0.44
-                        skyEnergy: 1.0
-                        groundBottomColor: "#e0ceb6"
-                        groundHorizonColor: root.isIncident3DActive ? incidentPlayer.skyHorizonColor : "#e6d4bc"
+                        skyEnergy: (gameManager && gameManager.finalBossEncounterActive) ? 0.65 : 1.0
+                        groundBottomColor: (gameManager && gameManager.finalBossEncounterActive) ? "#080a10" : "#e0ceb6"
+                        groundHorizonColor: (gameManager && gameManager.finalBossEncounterActive) ? "#241330" : (root.isIncident3DActive ? incidentPlayer.skyHorizonColor : "#e6d4bc")
                         groundCurve: 0.55
-                        groundEnergy: 1.0
-                        sunColor: root.isIncident3DActive ? incidentPlayer.sunColor : (root.isMainMenu ? "#FFD280" : "#ffe2aa")
-                        sunLatitude: root.isIncident3DActive ? incidentPlayer.sunElevation : (root.isMainMenu ? 15.0 : 22.0)
+                        groundEnergy: (gameManager && gameManager.finalBossEncounterActive) ? 0.55 : 1.0
+                        sunColor: (gameManager && gameManager.finalBossEncounterActive) ? "#ff9452" : (root.isIncident3DActive ? incidentPlayer.sunColor : (root.isMainMenu ? "#FFD280" : "#ffe2aa"))
+                        sunLatitude: (gameManager && gameManager.finalBossEncounterActive) ? 14.0 : (root.isIncident3DActive ? incidentPlayer.sunElevation : (root.isMainMenu ? 15.0 : 22.0))
                         sunLongitude: 130.0
                         sunAngleMin: 0.8
                         sunAngleMax: 3.5
                         sunCurve: 0.45
-                        sunEnergy: 1.25
+                        sunEnergy: (gameManager && gameManager.finalBossEncounterActive) ? 0.95 : 1.25
                     }
                 }
-                probeExposure: 1.0
+                probeExposure: (gameManager && gameManager.finalBossEncounterActive) ? 0.28 : 1.0
                 tonemapMode: SceneEnvironment.TonemapModeAces
                 exposure: 1.0
                 aoEnabled: false // Disabled SSAO to eliminate screen-border rectangle artifact in menus & boost 60+ FPS
@@ -1378,7 +1379,7 @@ Window {
                 glowEnabled: false
                 colorAdjustmentsEnabled: false
                 fog: Fog {
-                    enabled: !root.carViewerMode
+                    enabled: !root.carViewerMode && !(gameManager && gameManager.finalBossEncounterActive)
                     color: root.isIncident3DActive ? incidentPlayer.fogColor : (root.isMainMenu ? "#ECC68D" : "#e6d4bc")
                     depthEnabled: true
                     depthNear: 380
@@ -1391,10 +1392,10 @@ Window {
             // Tight 60 m shadow box in driving mode (150 m in free-fly), full shadows during baked intro capture
             DirectionalLight {
                 visible: !root.carViewerMode
-                eulerRotation: Qt.vector3d(root.isIncident3DActive ? -incidentPlayer.sunElevation : (root.isMainMenu ? -15 : -22), 130, 0)
-                color: root.isIncident3DActive ? incidentPlayer.sunColor : (root.isMainMenu ? "#FFD280" : "#ffdda6")
-                ambientColor: "#6e747c"
-                brightness: root.isIncident3DActive ? incidentPlayer.sunBrightness : 1.80
+                eulerRotation: Qt.vector3d((gameManager && gameManager.finalBossEncounterActive) ? -24 : (root.isIncident3DActive ? -incidentPlayer.sunElevation : (root.isMainMenu ? -15 : -22)), 130, 0)
+                color: (gameManager && gameManager.finalBossEncounterActive) ? "#c79a6c" : (root.isIncident3DActive ? incidentPlayer.sunColor : (root.isMainMenu ? "#FFD280" : "#ffdda6"))
+                ambientColor: (gameManager && gameManager.finalBossEncounterActive) ? "#101422" : "#6e747c"
+                brightness: (gameManager && gameManager.finalBossEncounterActive) ? 0.42 : (root.isIncident3DActive ? incidentPlayer.sunBrightness : 1.80)
                 castsShadow: (typeof incidentPlayer !== "undefined" && incidentPlayer && incidentPlayer.mode === 2) ? true : root.shadowsEnabled
                 softShadowQuality: Light.Hard
                 shadowMapQuality: Light.ShadowMapQualityMedium
@@ -1482,20 +1483,16 @@ Window {
                 }
             }
 
-                Node {
+            Node {
                 id: finaleCameraRig
-                position: gameManager
-                          ? gameManager.finalBossCenter + Qt.vector3d(
-                                gameManager.finalBossPhase === 3 ? -1.2 : gameManager.finalBossPhase >= 6 ? 1.0 : 0.0,
-                                gameManager.finalBossPhase >= 7 ? 8.2 : 6.8,
-                                gameManager.finalBossPhase === 4 ? 17.0 : 15.5)
-                          : Qt.vector3d(0.0, 6.8, 15.5)
-                eulerRotation.x: -12.0
+                position: Qt.vector3d(finaleSeq.camOffset.x, 2000.0 + finaleSeq.camOffset.y, finaleSeq.camOffset.z)
+                eulerRotation.y: finaleSeq.camRotY
                 PerspectiveCamera {
                     id: finaleCamera
+                    eulerRotation.x: finaleSeq.camRotX
                     clipNear: 0.1
                     clipFar: 3000
-                    fieldOfView: 46
+                    fieldOfView: finaleSeq.camFov
                     frustumCullingEnabled: true
                 }
             }
@@ -1747,7 +1744,7 @@ Window {
             // World Environment Container (Tiles, Landmarks, Street Furniture, Traffic)
             Node {
                 id: worldContainerNode
-                visible: !root.carViewerMode
+                visible: !root.carViewerMode && !(gameManager && gameManager.finalBossEncounterActive)
 
                 // Ground plane
                 Model {
@@ -2433,6 +2430,12 @@ Window {
                 ]
             }
 
+            // World dynamic overlays (VfxSystem, AlienFleet, Railway, Damage, RoadObstacles, Anchors)
+            // Isolated into a Node so they are cleanly hidden during the dedicated 3D finale sequence.
+            Node {
+                id: worldDynamicOverlaysNode
+                visible: !(gameManager && gameManager.finalBossEncounterActive)
+
             // VfxSystem Pooled Soft VFX, Irregular Shards, Portals, Beams, Building Damage & The Veil
             Model {
                 visible: typeof vfxSystem !== "undefined" && vfxSystem !== null && !root.carViewerMode
@@ -3036,144 +3039,16 @@ Window {
                 }
             }
 
-            // The preserved finale plays on a dedicated, lit stage. The artwork
-            // is a distant background plate; the two NPCs remain fully 3D and
-            // animated in the foreground.
-            Node {
-                id: finaleStage
-                visible: gameManager && gameManager.finalBossEncounterActive
-                position: gameManager ? gameManager.finalBossCenter : Qt.vector3d(0, 0, 0)
-                Model {
-                    source: "#Rectangle"
-                    position: Qt.vector3d(0, 1.2, -38)
-                    scale: Qt.vector3d(0.72, 0.405, 1.0)
-                    materials: [PrincipledMaterial {
-                        baseColor: "#ffffff"
-                        baseColorMap: Texture {
-                            source: "qrc:/qt/qml/KolkataEscape/assets/story_final/finale_arena_backdrop.png"
-                            generateMipmaps: true
-                            mipFilter: Texture.Linear
-                        }
-                        lighting: PrincipledMaterial.NoLighting
-                        opacity: gameManager && gameManager.finalBossPhase >= 7 ? 1.0 : 0.58
-                    }]
-                }
-                Model {
-                    source: "#Cube"
-                    position: Qt.vector3d(0, -0.48, 0)
-                    scale: Qt.vector3d(0.22, 0.008, 0.16)
-                    materials: [PrincipledMaterial { baseColor: "#292c35"; metalness: 0.24; roughness: 0.94 }]
-                }
-                PointLight {
-                    position: Qt.vector3d(-1, 7, 1)
-                    color: "#ff8457"
-                    brightness: 165
-                    quadraticFade: 0.015
-                }
-                PointLight {
-                    position: Qt.vector3d(1, 5, -2)
-                    color: "#53d9ef"
-                    brightness: 135
-                    quadraticFade: 0.018
-                }
-            }
+            } // end worldDynamicOverlaysNode
 
-            // Finale actors are instantiated only for the final authored scene.
-            // Their positions and attack poses are driven by the skip-safe timeline.
-            Node {
-                id: finaleActors
-                visible: gameManager && gameManager.finalBossEncounterActive
-                Node {
-                    position: gameManager
-                              ? gameManager.finalBossCenter + Qt.vector3d(
-                                    gameManager.finalBossPhase === 0 ? -4.4
-                                    : gameManager.finalBossPhase === 1 ? -3.0
-                                    : gameManager.finalBossPhase === 3 ? -0.8
-                                    : gameManager.finalBossPhase === 4 ? -3.4
-                                    : gameManager.finalBossPhase >= 6 ? -0.8 : -2.4,
-                                    0.0, 0.0)
-                              : Qt.vector3d(-4.0, 0.0, 0.0)
-                    eulerRotation.y: -90.0
-                    Behavior on position { Vector3dAnimation { duration: 650; easing.type: Easing.InOutCubic } }
-                    HumanoidModel {
-                        charScale: 3.2
-                        shirtColor: "#171923"
-                        pantsColor: "#0b0c12"
-                        skinColor: "#b78a61"
-                        hairColor: "#171923"
-                        shoeColor: "#d9a441"
-                        beltColor: "#bd8c34"
-                        animState: gameManager && gameManager.finalBossPhase >= 8 ? 10
-                                   : gameManager && gameManager.finalBossPhase >= 4 ? 9
-                                   : (gameManager && gameManager.finalBossPhase >= 1 ? 2 : 0)
-                        torsoLeanDeg: gameManager && (gameManager.finalBossPhase === 1 || gameManager.finalBossPhase === 3 || gameManager.finalBossPhase === 6) ? -24.0
-                                      : gameManager && gameManager.finalBossPhase === 4 ? 34.0 : 0.0
-                        armSwingL: gameManager && (gameManager.finalBossPhase === 1 || gameManager.finalBossPhase === 3 || gameManager.finalBossPhase === 6) ? -58.0 : 0.0
-                        armSwingR: gameManager && gameManager.finalBossPhase === 4 ? 68.0 : 14.0
-                        legSwingL: gameManager && (gameManager.finalBossPhase === 1 || gameManager.finalBossPhase === 3) ? 38.0 : 0.0
-                        legSwingR: gameManager && gameManager.finalBossPhase === 1 ? -32.0 : 0.0
-                    }
-                    Model {
-                        source: "#Cube"
-                        position: Qt.vector3d(0.0, 4.55, 0.0)
-                        scale: Qt.vector3d(0.015, 0.004, 0.009)
-                        materials: [PrincipledMaterial { baseColor: "#b88a35"; metalness: 0.82; roughness: 0.28; emissiveFactor: Qt.vector3d(0.18, 0.10, 0.02) }]
-                    }
-                    Model {
-                        source: "#Cylinder"
-                        position: Qt.vector3d(0.0, 5.1, -0.5)
-                        scale: Qt.vector3d(0.0015, 0.038, 0.0015)
-                        materials: [PrincipledMaterial { baseColor: "#deb34c"; metalness: 0.78; roughness: 0.3 }]
-                    }
-                }
-                Node {
-                    position: gameManager
-                              ? gameManager.finalBossCenter + Qt.vector3d(
-                                    gameManager.finalBossPhase <= 1 ? 4.4
-                                    : gameManager.finalBossPhase === 2 ? 2.8
-                                    : gameManager.finalBossPhase === 3 ? 0.5
-                                    : gameManager.finalBossPhase === 4 ? 3.3
-                                    : gameManager.finalBossPhase === 5 ? 2.6
-                                    : gameManager.finalBossPhase >= 6 ? 0.8 : 2.0,
-                                    0.0, -0.5)
-                              : Qt.vector3d(4.0, 0.0, -0.5)
-                    eulerRotation.y: 90.0
-                    Behavior on position { Vector3dAnimation { duration: 650; easing.type: Easing.InOutCubic } }
-                    HumanoidModel {
-                        charScale: 3.35
-                        shirtColor: "#164e63"
-                        pantsColor: "#082f49"
-                        skinColor: "#78d6df"
-                        hairColor: "#e7fbff"
-                        shoeColor: "#67e8f9"
-                        beltColor: "#22d3ee"
-                        animState: gameManager && (gameManager.finalBossPhase === 4 || gameManager.finalBossPhase === 5) ? 8
-                                   : (gameManager && gameManager.finalBossPhase >= 2 ? 2 : 0)
-                        torsoLeanDeg: gameManager && gameManager.finalBossPhase >= 2 && gameManager.finalBossPhase <= 3 ? -26.0
-                                      : gameManager && gameManager.finalBossPhase === 5 ? 28.0 : 0.0
-                        armSwingL: gameManager && gameManager.finalBossPhase >= 2 && gameManager.finalBossPhase <= 3 ? 54.0
-                                   : gameManager && gameManager.finalBossPhase >= 6 ? 66.0 : 0.0
-                        armSwingR: gameManager && gameManager.finalBossPhase >= 2 && gameManager.finalBossPhase <= 3 ? -54.0
-                                   : gameManager && gameManager.finalBossPhase >= 6 ? -54.0 : 0.0
-                        legSwingL: gameManager && gameManager.finalBossPhase === 3 ? 34.0
-                                   : gameManager && gameManager.finalBossPhase === 6 ? 24.0 : 0.0
-                        legSwingR: gameManager && gameManager.finalBossPhase === 3 ? -30.0 : 0.0
-                    }
-                    Model {
-                        source: "#Cube"
-                        position: Qt.vector3d(0.0, 4.5, 0.0)
-                        scale: Qt.vector3d(0.015, 0.0035, 0.009)
-                        materials: [PrincipledMaterial { baseColor: "#22d3ee"; metalness: 0.72; roughness: 0.24; emissiveFactor: Qt.vector3d(0.02, 0.24, 0.32) }]
-                    }
-                }
-                Model {
-                    visible: gameManager && (gameManager.finalBossPhase === 2 || gameManager.finalBossPhase === 3 || gameManager.finalBossPhase === 6 || gameManager.finalBossPhase === 7)
-                    source: "#Sphere"
-                    position: gameManager ? gameManager.finalBossCenter + Qt.vector3d(0.0, 3.5, -0.2) : Qt.vector3d(0.0, 3.5, 0.0)
-                    scale: gameManager && gameManager.finalBossPhase >= 6
-                           ? Qt.vector3d(1.8, 1.8, 1.8) : Qt.vector3d(0.8, 0.8, 0.8)
-                    materials: [PrincipledMaterial { baseColor: "#67e8f9"; opacity: 0.72; emissiveFactor: Qt.vector3d(0.14, 0.68, 0.92); lighting: PrincipledMaterial.NoLighting }]
-                }
+            // Dedicated cinematic 3D finale sequence: Kael-Vor arrival, Vajra arrival,
+            // multi-hit combat choreography, Sen/student counter-frequency beam, and convoy escape.
+            FinaleFightSequence {
+                id: finaleSeq
+                active: Boolean(gameManager && gameManager.finalBossEncounterActive)
+                timeSec: gameManager ? gameManager.finalBossTime : 0.0
+                phase: gameManager ? gameManager.finalBossPhase : 0
+                centerPos: Qt.vector3d(0.0, 2000.0, 0.0)
             }
 
             // M02: Jadavpur Railway Station Interactive Props & Kael-Vor 60m Sky Hologram
@@ -3270,7 +3145,7 @@ Window {
             // Player Drivable Car (Rebuilt from Qt Quick 3D built-in primitives only: #Cube, #Cylinder)
             Node {
                 id: playerCarNode
-                visible: !root.carViewerMode && !root.isIncident3DActive && !root.isMainMenu
+                visible: !root.carViewerMode && !root.isIncident3DActive && !root.isMainMenu && !(gameManager && gameManager.finalBossEncounterActive)
                 position: Qt.vector3d(vehicleCtrl.posX, vehicleCtrl.posY, vehicleCtrl.posZ)
                 eulerRotation.y: -vehicleCtrl.yawDeg
                 opacity: 1.0
@@ -3371,7 +3246,7 @@ Window {
 
             // WORLD NPC CHARACTERS (Waiting / Following / Navigating / Performing Task / Hurt)
             Repeater3D {
-                model: (!root.carViewerMode && typeof npcSystem !== "undefined" && npcSystem) ? npcSystem.worldNpcs : []
+                model: (!root.carViewerMode && !(gameManager && gameManager.finalBossEncounterActive) && typeof npcSystem !== "undefined" && npcSystem) ? npcSystem.worldNpcs : []
                 delegate: Node {
                     position: Qt.vector3d(modelData.x, modelData.y, modelData.z)
                     eulerRotation.y: -modelData.yawDeg
@@ -3407,7 +3282,7 @@ Window {
 
             // NPC INTERACTIVE TASK PROPS (Shutters, Barricades, Terminals, Debris, Flares, Stretcher)
             Repeater3D {
-                model: (!root.carViewerMode && typeof npcTaskSystem !== "undefined" && npcTaskSystem) ? npcTaskSystem.worldTaskProps : []
+                model: (!root.carViewerMode && !(gameManager && gameManager.finalBossEncounterActive) && typeof npcTaskSystem !== "undefined" && npcTaskSystem) ? npcTaskSystem.worldTaskProps : []
                 delegate: Node {
                     position: Qt.vector3d(modelData.x, modelData.y, modelData.z)
                     // Prop visual keyed by task type & progress
@@ -5628,7 +5503,7 @@ Window {
 
     // Station Schedule & PA / Vendor Call Overlay (F14 / Near Station)
     Rectangle {
-        visible: typeof railwaySystem !== "undefined" && railwaySystem && (root.showStationSchedule || railwaySystem.paAnnouncementText.length > 0 || railwaySystem.nearbyVendorCall.length > 0)
+        visible: root.isGameplayVisible && typeof railwaySystem !== "undefined" && railwaySystem && (root.showStationSchedule || railwaySystem.paAnnouncementText.length > 0 || railwaySystem.nearbyVendorCall.length > 0)
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.topMargin: (typeof attackDayTimeBadge !== "undefined" && attackDayTimeBadge.visible) ? 124 : 96
@@ -6232,6 +6107,24 @@ Window {
         anchors.fill: parent
         visible: gameManager && gameManager.finalBossEncounterActive
         color: "transparent"
+        property int lastAudioPhase: -1
+        readonly property int currentBossPhase: gameManager ? gameManager.finalBossPhase : -1
+        onVisibleChanged: {
+            if (!visible) lastAudioPhase = -1
+        }
+        onCurrentBossPhaseChanged: {
+            if (!visible || typeof audioManager === "undefined" || !audioManager) return
+            if (currentBossPhase === lastAudioPhase) return
+            lastAudioPhase = currentBossPhase
+            if (currentBossPhase === 0) audioManager.playSound("crash_landing", 0.95)
+            else if (currentBossPhase === 2) audioManager.playSound("emp_pulse", 1.0)
+            else if (currentBossPhase === 3) audioManager.playSound("crash_building", 0.90)
+            else if (currentBossPhase === 4) audioManager.playSound("sfx_distant_explosion", 0.95)
+            else if (currentBossPhase === 5) audioManager.playSound("portal_open", 0.90)
+            else if (currentBossPhase === 6) audioManager.playSound("glass_shatter", 1.0)
+            else if (currentBossPhase === 7) audioManager.playSound("sfx_distant_explosion", 1.0)
+            else if (currentBossPhase === 8) audioManager.playSound("sfx_step_complete", 0.90)
+        }
         gradient: Gradient {
             GradientStop { position: 0.0; color: "#a6000710" }
             GradientStop { position: 0.2; color: "#00000710" }

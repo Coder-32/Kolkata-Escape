@@ -275,6 +275,8 @@ public:
     Q_INVOKABLE void captureBriefingArt(int index, const QImage &grabbedImage);
     Q_INVOKABLE void captureSlotThumbnail(const QImage &grabbedImage);
     Q_INVOKABLE void skipFinalBossEncounter();
+    Q_INVOKABLE void beginFinalBossEncounter();
+    Q_INVOKABLE void setFinalBossTimeForTest(float timeSec);
 
 signals:
     void stateChanged();
@@ -304,7 +306,6 @@ private:
     void restoreCheckpointContext(const QJsonObject &context);
     void ensureProfessorSenSpawned(float worldX, float worldZ);
     void onM02TaskCompleted(const QString &taskId);
-    void beginFinalBossEncounter();
     void finishFinalBossEncounter();
     QString slotJsonPath(int slotIndex) const;
     QString slotThumbPath(int slotIndex) const;
@@ -350,6 +351,7 @@ private:
     bool m_anchorThreeDisabled = false;
     bool m_finalBossEncounterActive = false;
     bool m_finalBossResolved = false;
+    bool m_finalBossTestFreeze = false;
     float m_finalBossTimer = 0.0f;
     float m_finalBossNotifyTimer = 0.0f;
     QVector3D m_finalBossCenter;

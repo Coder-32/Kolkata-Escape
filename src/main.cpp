@@ -468,6 +468,56 @@ int main(int argc, char *argv[]) {
     });
   }
 
+  if (app.arguments().contains("--test-finale-screenshots")) {
+    QTimer::singleShot(8500, [&]() {
+      QList<QObject *> roots = engine.rootObjects();
+      if (!roots.isEmpty()) {
+        QObject *rootObj = roots.first();
+        QQuickWindow *win = qobject_cast<QQuickWindow *>(rootObj);
+        if (win) {
+          // Exercise camera toggle before finale to verify view3d.camera binding stays intact
+          vehicleCtrl.setCameraMode(1);
+          vehicleCtrl.setCameraMode(0);
+          gameManager.beginFinalBossEncounter();
+          const QString outDir =
+              (app.arguments().size() > 2 &&
+               !app.arguments().at(2).startsWith("--"))
+                  ? app.arguments().at(2)
+                  : QStringLiteral(".");
+          struct Shot { float timeSec; const char *name; };
+          static const Shot shots[] = {
+              {0.95f,  "finale_p0_kael_arrival.png"},
+              {4.80f,  "finale_p1_kael_charge.png"},
+              {7.65f,  "finale_p2_vajra_arrival.png"},
+              {12.45f, "finale_p3_clash.png"},
+              {18.20f, "finale_p4_beam_support.png"},
+              {26.05f, "finale_p6_finisher.png"},
+              {32.50f, "finale_p8_victory.png"}
+          };
+          auto captureNext = std::make_shared<std::function<void(int)>>();
+          *captureNext = [win, &gameManager, outDir, captureNext](int idx) {
+            if (idx >= 7) {
+              QCoreApplication::exit(0);
+              return;
+            }
+            const Shot s = shots[idx];
+            gameManager.setFinalBossTimeForTest(s.timeSec);
+            QTimer::singleShot(180, [win, outDir, s, idx, captureNext]() {
+              const QString path = outDir + "/" + QLatin1String(s.name);
+              QImage img = win->grabWindow();
+              img.save(path);
+              qInfo() << "[FinaleTest] Saved" << path << "time=" << s.timeSec << "size:" << img.size();
+              (*captureNext)(idx + 1);
+            });
+          };
+          (*captureNext)(0);
+          return;
+        }
+      }
+      QCoreApplication::exit(1);
+    });
+  }
+
   if (app.arguments().contains("--test-landmark-audit")) {
     QTimer::singleShot(6500, [&]() {
       QList<QObject *> roots = engine.rootObjects();

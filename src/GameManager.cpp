@@ -310,11 +310,11 @@ int GameManager::finalBossPhase() const {
     if (m_finalBossTimer < 3.0f) return 0;
     if (m_finalBossTimer < 7.0f) return 1;
     if (m_finalBossTimer < 10.0f) return 2;
-    if (m_finalBossTimer < 15.0f) return 3;
-    if (m_finalBossTimer < 19.0f) return 4;
-    if (m_finalBossTimer < 23.0f) return 5;
-    if (m_finalBossTimer < 27.0f) return 6;
-    if (m_finalBossTimer < 29.0f) return 7;
+    if (m_finalBossTimer < 16.0f) return 3;
+    if (m_finalBossTimer < 20.0f) return 4;
+    if (m_finalBossTimer < 24.0f) return 5;
+    if (m_finalBossTimer < 28.0f) return 6;
+    if (m_finalBossTimer < 31.0f) return 7;
     return 8;
 }
 
@@ -338,6 +338,7 @@ void GameManager::beginFinalBossEncounter() {
     m_finalBossNotifyTimer = 0.0f;
     m_finalBossEncounterActive = true;
     m_finalBossResolved = false;
+    m_finalBossTestFreeze = false;
     m_storyPlayback = StoryPlaybackNone;
     if (m_missions) m_missions->setTimerPaused(true);
     m_state = Cutscene;
@@ -348,7 +349,7 @@ void GameManager::beginFinalBossEncounter() {
 
 void GameManager::finishFinalBossEncounter() {
     if (!m_finalBossEncounterActive) return;
-    m_finalBossTimer = 32.0f;
+    m_finalBossTimer = 34.0f;
     m_finalBossEncounterActive = false;
     m_finalBossResolved = true;
     m_storyPlayback = StoryPlaybackFinale;
@@ -363,6 +364,14 @@ void GameManager::finishFinalBossEncounter() {
 
 void GameManager::skipFinalBossEncounter() {
     finishFinalBossEncounter();
+}
+
+void GameManager::setFinalBossTimeForTest(float timeSec) {
+    if (!m_finalBossEncounterActive) return;
+    m_finalBossTestFreeze = true;
+    m_finalBossTimer = std::max(0.0f, timeSec);
+    m_finalBossNotifyTimer = 0.0f;
+    emit finalBossChanged();
 }
 
 void GameManager::spawnCampaignRescueGroup(const QString &missionId) {
@@ -809,13 +818,16 @@ void GameManager::tick(float dt) {
         }
     } else if (m_state == Cutscene) {
         if (m_finalBossEncounterActive) {
-            m_finalBossTimer += std::max(0.0f, dt);
-            m_finalBossNotifyTimer += std::max(0.0f, dt);
-            if (m_finalBossNotifyTimer >= 0.05f) {
-                m_finalBossNotifyTimer = 0.0f;
-                emit finalBossChanged();
+            if (!m_finalBossTestFreeze) {
+                const float clampedDt = std::min(0.05f, std::max(0.0f, dt));
+                m_finalBossTimer += clampedDt;
+                m_finalBossNotifyTimer += clampedDt;
+                if (m_finalBossNotifyTimer >= 0.015f) {
+                    m_finalBossNotifyTimer = 0.0f;
+                    emit finalBossChanged();
+                }
+                if (m_finalBossTimer >= 34.0f) finishFinalBossEncounter();
             }
-            if (m_finalBossTimer >= 32.0f) finishFinalBossEncounter();
         } else if (m_cutscenes) {
             if (m_dialogue) m_dialogue->tick(dt);
             m_cutscenes->tick(dt);

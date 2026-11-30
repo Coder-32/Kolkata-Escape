@@ -126,6 +126,9 @@ set_source_files_properties(qml/HumanoidModel.qml PROPERTIES
 set_source_files_properties(qml/OnFootNpcOverlay.qml PROPERTIES
     QT_RESOURCE_ALIAS OnFootNpcOverlay.qml
 )
+set_source_files_properties(qml/FinaleFightSequence.qml PROPERTIES
+    QT_RESOURCE_ALIAS FinaleFightSequence.qml
+)
 set_source_files_properties(qml/ground.frag PROPERTIES
     QT_RESOURCE_ALIAS ground.frag
 )
@@ -160,6 +163,7 @@ qt_add_qml_module(KolkataEscape
         qml/HumanoidModel.qml
         qml/OnFootNpcOverlay.qml
         qml/AnchorSpire.qml
+        qml/FinaleFightSequence.qml
     RESOURCES
         assets/story_final/finale_arena_backdrop.png
         qml/ground.frag

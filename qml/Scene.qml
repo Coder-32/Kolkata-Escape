@@ -611,7 +611,9 @@ Window {
                 }
                 else if (event.key === Qt.Key_B) { root.keyLookBehind = true; vehicleCtrl.setLookBehindInput(true); event.accepted = true }
                 else if (event.key === Qt.Key_E && root.isGameplayVisible && (typeof act0System === "undefined" || !act0System || !act0System.active)) {
-                    if (typeof npcTaskSystem !== "undefined" && npcTaskSystem) {
+                    if (typeof roadObstacles !== "undefined" && roadObstacles && roadObstacles.hasNearbyClearable) {
+                        roadObstacles.setClearingHeld(true)
+                    } else if (typeof npcTaskSystem !== "undefined" && npcTaskSystem) {
                         npcTaskSystem.handlePrimaryInteract()
                     }
                     event.accepted = true
@@ -690,6 +692,7 @@ Window {
                 else if (event.key === Qt.Key_Space) { vehicleCtrl.setHandbrakeInput(false); event.accepted = true }
                 else if (event.key === Qt.Key_H) { vehicleCtrl.setHornInput(false); event.accepted = true }
                 else if (event.key === Qt.Key_B) { root.keyLookBehind = false; vehicleCtrl.setLookBehindInput(false); event.accepted = true }
+                else if (event.key === Qt.Key_E) { if (typeof roadObstacles !== "undefined" && roadObstacles) roadObstacles.setClearingHeld(false); event.accepted = true }
             } else if (relTarget === "on-foot") {
                 if (event.key === Qt.Key_W || event.key === Qt.Key_Up) { playerChar.setForwardInput(false); event.accepted = true }
                 else if (event.key === Qt.Key_S || event.key === Qt.Key_Down) { playerChar.setBackwardInput(false); event.accepted = true }
@@ -2791,6 +2794,51 @@ Window {
                 materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.85 } ]
             }
 
+            // Part 2: Road Obstacles (Fallen Trees, Large Branches, Road Debris, Abandoned Van, Collapsed Road) & Winch Cable
+            Node {
+                visible: typeof roadObstacles !== "undefined" && roadObstacles !== null && !root.carViewerMode && (!gameManager || !gameManager.storyActive || gameManager.attackStarted)
+                Model {
+                    geometry: roadObstacles ? roadObstacles.treeGeo : null
+                    instancing: roadObstacles ? roadObstacles.treeInstancing : null
+                    castsShadows: false; receivesShadows: true
+                    materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.88 } ]
+                }
+                Model {
+                    geometry: roadObstacles ? roadObstacles.branchesGeo : null
+                    instancing: roadObstacles ? roadObstacles.branchesInstancing : null
+                    castsShadows: false; receivesShadows: true
+                    materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.88 } ]
+                }
+                Model {
+                    geometry: roadObstacles ? roadObstacles.debrisGeo : null
+                    instancing: roadObstacles ? roadObstacles.debrisInstancing : null
+                    castsShadows: false; receivesShadows: true
+                    materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.85; metalness: 0.15 } ]
+                }
+                Model {
+                    geometry: roadObstacles ? roadObstacles.abandonedGeo : null
+                    instancing: roadObstacles ? roadObstacles.abandonedInstancing : null
+                    castsShadows: false; receivesShadows: true
+                    materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.55; metalness: 0.35 } ]
+                }
+                Model {
+                    geometry: roadObstacles ? roadObstacles.collapsedGeo : null
+                    instancing: roadObstacles ? roadObstacles.collapsedInstancing : null
+                    castsShadows: false; receivesShadows: true
+                    materials: [ PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.92 } ]
+                }
+                // Retractable front-bumper recovery tow winch cable
+                Model {
+                    visible: roadObstacles && roadObstacles.winchActive && roadObstacles.winchLengthM > 0.1
+                    source: "#Cylinder"
+                    position: roadObstacles ? roadObstacles.winchMidWorld : Qt.vector3d(0, -50, 0)
+                    eulerRotation: roadObstacles ? Qt.vector3d(-90.0 + roadObstacles.winchPitchDeg, -roadObstacles.winchYawDeg, 0.0) : Qt.vector3d(0, 0, 0)
+                    scale: roadObstacles ? Qt.vector3d(0.00055, roadObstacles.winchLengthM * 0.01, 0.00055) : Qt.vector3d(0.0005, 0.01, 0.0005)
+                    castsShadows: false; receivesShadows: false
+                    materials: [ PrincipledMaterial { baseColor: "#f59e0b"; metalness: 0.8; roughness: 0.25; emissiveFactor: Qt.vector3d(0.35, 0.20, 0.04) } ]
+                }
+            }
+
             // Player Drivable Car (Rebuilt from Qt Quick 3D built-in primitives only: #Cube, #Cylinder)
             Node {
                 id: playerCarNode
@@ -3459,6 +3507,10 @@ Window {
                 }
                 if (typeof npcTaskSystem !== "undefined" && npcTaskSystem) {
                     npcTaskSystem.tick(dt)
+                }
+                if (typeof roadObstacles !== "undefined" && roadObstacles) {
+                    roadObstacles.tick(dt, vehicleCtrl.posX, vehicleCtrl.posY, vehicleCtrl.posZ,
+                                       vehicleCtrl.yawDeg, vehicleCtrl.speedKmh, !root.onFootMode)
                 }
                 vehicleCtrl.update(dt, root.onFootMode ? false : root.keyLookBehind)
                 if (root.onFootMode && typeof playerChar !== "undefined" && playerChar) {
@@ -5166,6 +5218,261 @@ Window {
         onToggleFullMapRequested: {
             root.showFullMap = !root.showFullMap
             if (root.showFullMap) minimapView.refreshCanvases()
+        }
+    }
+
+    // Part 2: Revised Morning Time Badge, Cellular Phone / Outage Status, In-Car Winch Progress & Signal Lab Scene
+    Rectangle {
+        id: attackDayTimeBadge
+        z: 55
+        visible: root.isGameplayVisible && gameManager && gameManager.storyActive && gameManager.openingStage > 0 && !root.carViewerMode
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.topMargin: 72
+        anchors.rightMargin: 18
+        width: timeBadgeCol.implicitWidth + 24
+        height: timeBadgeCol.implicitHeight + 12
+        radius: 8
+        color: (gameManager && gameManager.attackStarted) ? "#DC450A0A" : "#D90F172A"
+        border.color: (gameManager && gameManager.attackStarted) ? "#F87171" : "#34D399"
+        border.width: 1.5
+
+        Column {
+            id: timeBadgeCol
+            anchors.centerIn: parent
+            spacing: 2
+            Text {
+                text: gameManager ? gameManager.timeBadgeText : "08:12 AM — ATTACK DAY"
+                color: (gameManager && gameManager.attackStarted) ? "#FCA5A5" : "#6EE7B7"
+                font.pixelSize: 12
+                font.bold: true
+                font.family: "Consolas"
+            }
+            Text {
+                visible: Boolean(gameManager) && gameManager.cellNetworkUnavailable
+                text: "CELLULAR NETWORK UNAVAILABLE"
+                color: "#FCA5A5"
+                font.pixelSize: 10
+                font.bold: true
+                font.family: "Consolas"
+            }
+        }
+    }
+
+    // Active Incoming / Degrading Phone Call Status Card
+    Rectangle {
+        id: phoneCallCard
+        z: 56
+        visible: root.isGameplayVisible && gameManager && gameManager.storyActive && gameManager.phoneCallActive && !root.carViewerMode
+        anchors.top: parent.top
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.topMargin: 14
+        width: Math.max(360, phoneStatusRow.implicitWidth + 36)
+        height: 44
+        radius: 10
+        color: gameManager && gameManager.attackStarted ? "#E87F1D1D" : "#E8064E3B"
+        border.color: gameManager && gameManager.attackStarted ? "#F87171" : "#34D399"
+        border.width: 1.5
+
+        Row {
+            id: phoneStatusRow
+            anchors.centerIn: parent
+            spacing: 10
+            Rectangle {
+                width: 10; height: 10; radius: 5
+                anchors.verticalCenter: parent.verticalCenter
+                color: gameManager && gameManager.attackStarted ? "#F87171" : "#34D399"
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: gameManager ? gameManager.phoneCallStatus : ""
+                color: "#F8FAFC"
+                font.pixelSize: 12
+                font.bold: true
+                font.family: "Consolas"
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "[Enter: Skip]"
+                color: "#CBD5E1"
+                font.pixelSize: 10
+                font.family: "Consolas"
+            }
+        }
+    }
+
+    // In-Car Winch Clearing Progress & Road Obstruction Prompt
+    Rectangle {
+        id: roadObstaclePromptBox
+        z: 56
+        visible: root.isGameplayVisible && typeof roadObstacles !== "undefined" && roadObstacles !== null &&
+                 (roadObstacles.hasNearbyObstacle || roadObstacles.statusFeedback !== "") && !root.carViewerMode
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 215
+        width: Math.max(340, obsPromptCol.implicitWidth + 44)
+        height: obsPromptCol.implicitHeight + 22
+        radius: 10
+        color: roadObstacles && roadObstacles.statusFeedback !== "" ? "#EA064E3B" :
+               (roadObstacles && roadObstacles.hasNearbyClearable ? "#EB78350F" : "#EB7F1D1D")
+        border.color: roadObstacles && roadObstacles.statusFeedback !== "" ? "#34D399" :
+                      (roadObstacles && roadObstacles.hasNearbyClearable ? "#FBBF24" : "#F87171")
+        border.width: 2
+
+        Column {
+            id: obsPromptCol
+            anchors.centerIn: parent
+            spacing: 6
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: roadObstacles ? (roadObstacles.statusFeedback !== "" ? roadObstacles.statusFeedback : roadObstacles.promptText) : ""
+                color: "#F8FAFC"
+                font.pixelSize: 14
+                font.bold: true
+                font.family: "Consolas"
+            }
+            Rectangle {
+                visible: Boolean(roadObstacles) && roadObstacles.hasNearbyClearable
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 260
+                height: 8
+                radius: 4
+                color: "#44000000"
+                Rectangle {
+                    width: parent.width * (roadObstacles ? Math.max(0.0, Math.min(1.0, roadObstacles.clearProgress)) : 0.0)
+                    height: parent.height
+                    radius: 4
+                    color: "#FBBF24"
+                }
+            }
+        }
+    }
+
+    // Signal Processing Laboratory Arrival Instrument Readout
+    Rectangle {
+        id: labReadoutPanel
+        z: 58
+        visible: root.isGameplayVisible && gameManager && gameManager.showLabBenchReadout && !root.carViewerMode
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.topMargin: 82
+        anchors.rightMargin: 20
+        width: 310
+        height: 154
+        radius: 10
+        color: "#EC0B1526"
+        border.color: "#38BDF8"
+        border.width: 1.5
+
+        Column {
+            anchors.fill: parent
+            anchors.margins: 12
+            spacing: 6
+            Text {
+                text: "PRAJUKTI BHAVAN • SIGNAL LAB"
+                color: "#38BDF8"
+                font.pixelSize: 12
+                font.bold: true
+                font.family: "Consolas"
+            }
+            Text {
+                text: "AUXILIARY UPS: ONLINE | 4.2 GHz ANOMALY LOCK"
+                color: "#6EE7B7"
+                font.pixelSize: 10
+                font.family: "Consolas"
+            }
+            Row {
+                spacing: 4
+                height: 52
+                Repeater {
+                    model: 18
+                    delegate: Rectangle {
+                        width: 11
+                        height: 12 + Math.abs(Math.sin((gameManager ? gameManager.playTimeSec : 0.0) * 6.5 + index * 0.7)) * 38
+                        anchors.bottom: parent.bottom
+                        radius: 2
+                        color: index % 3 === 0 ? "#FBBF24" : "#38BDF8"
+                    }
+                }
+            }
+            Text {
+                text: "Capturing precursor fracture waveform..."
+                color: "#CBD5E1"
+                font.pixelSize: 10
+                font.family: "Consolas"
+            }
+        }
+    }
+
+    // M01 Clean Victory Overlay (Stops cleanly at Signal Processing Laboratory without leaking Acts 2-4)
+    Rectangle {
+        id: m01VictoryOverlay
+        z: 120
+        visible: gameManager && gameManager.openingStage === 6 && !root.carViewerMode
+        enabled: visible
+        anchors.fill: parent
+        color: "#C8040812"
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: 560
+            height: 290
+            radius: 14
+            color: "#F00B1324"
+            border.color: "#34D399"
+            border.width: 2
+
+            Column {
+                anchors.centerIn: parent
+                width: parent.width - 56
+                spacing: 14
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: "MISSION COMPLETE • M01"
+                    color: "#34D399"
+                    font.pixelSize: 14
+                    font.bold: true
+                    font.family: "Consolas"
+                }
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: "PROFESSOR SEN RESCUED"
+                    color: "#F8FAFC"
+                    font.pixelSize: 26
+                    font.bold: true
+                    font.family: "Consolas"
+                }
+                Text {
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    horizontalAlignment: Text.AlignHCenter
+                    text: "Professor Sen safely reached the Signal Processing Laboratory in Prajukti Bhavan. Emergency UPS bench telemetry is now capturing the anomalous waveform from yesterday."
+                    color: "#CBD5E1"
+                    font.pixelSize: 13
+                    font.family: "Consolas"
+                }
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 250
+                    height: 44
+                    radius: 8
+                    color: "#065F46"
+                    border.color: "#34D399"
+                    Text {
+                        anchors.centerIn: parent
+                        text: "RETURN TO MAIN MENU"
+                        color: "#FFFFFF"
+                        font.pixelSize: 14
+                        font.bold: true
+                        font.family: "Consolas"
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: gameManager.dismissLabCompletion()
+                    }
+                }
+            }
         }
     }
 

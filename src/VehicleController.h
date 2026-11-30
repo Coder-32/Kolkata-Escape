@@ -13,6 +13,7 @@
 
 class CampusBuilder;
 class CrashFXSystem;
+class RoadObstacleSystem;
 class StreetFurniture;
 class TrafficSystem;
 
@@ -162,6 +163,7 @@ public:
     explicit VehicleController(QObject *parent = nullptr);
 
     void initialize(const MapLoader *loader, StreetFurniture *furniture, TrafficSystem *traffic, CrashFXSystem *crashFx = nullptr);
+    void setRoadObstacleSystem(const RoadObstacleSystem *obs) { m_roadObstacles = obs; }
 
     // QML-invokable controls
     Q_INVOKABLE void update(float frameDt, bool lookBehind);
@@ -376,6 +378,7 @@ private:
     StreetFurniture *m_furniture = nullptr;
     TrafficSystem *m_traffic = nullptr;
     CrashFXSystem *m_crashFx = nullptr;
+    const RoadObstacleSystem *m_roadObstacles = nullptr;
 
     // Static obstacles
     std::vector<StaticProp> m_staticProps;

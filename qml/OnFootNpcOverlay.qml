@@ -139,7 +139,7 @@ Item {
         anchors.left: parent.left
         anchors.leftMargin: 18
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: hudOverlay.onFootMode ? 104 : 18
+        anchors.bottomMargin: hudOverlay.onFootMode ? 126 : 42
         width: 244
         height: squadCol.implicitHeight + 16
         radius: 10
@@ -210,10 +210,10 @@ Item {
                         }
                     }
                     Text {
-                        text: modelData.state
-                        color: modelData.state === "Seated" ? "#38bdf8"
-                               : (modelData.state === "PerformingTask" ? "#a855f7"
-                               : (modelData.state === "Safe" ? "#34d399" : "#cbd5e1"))
+                        text: modelData.stateName ? modelData.stateName : String(modelData.state)
+                        color: modelData.stateName === "Seated" ? "#38bdf8"
+                               : (modelData.stateName === "DoingTask" ? "#a855f7"
+                               : (modelData.stateName === "Safe" ? "#34d399" : "#cbd5e1"))
                         font.pixelSize: 9
                         font.bold: true
                     }
@@ -230,7 +230,7 @@ Item {
         anchors.left: parent.left
         anchors.leftMargin: 18
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 18
+        anchors.bottomMargin: 42
         width: 310
         height: 76
         radius: 10
@@ -330,6 +330,7 @@ Item {
         Rectangle {
             visible: typeof npcTaskSystem !== "undefined" && npcTaskSystem
                      && npcTaskSystem.contextPromptVisible
+                     && (typeof roadObstacles === "undefined" || !roadObstacles || !roadObstacles.hasNearbyClearable)
                      && (typeof act0System === "undefined" || !act0System || !act0System.active)
             anchors.horizontalCenter: parent.horizontalCenter
             width: ctxRow.implicitWidth + 26

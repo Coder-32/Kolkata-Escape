@@ -18,6 +18,10 @@ class Act0System;
 class PlayerCharacter;
 class NpcSystem;
 class NpcTaskSystem;
+class TrafficSystem;
+class InvasionDirector;
+class RoadObstacleSystem;
+class VfxSystem;
 
 class GameManager : public QObject {
     Q_OBJECT
@@ -52,6 +56,16 @@ class GameManager : public QObject {
     Q_PROPERTY(QVariantList briefingArtUrls READ briefingArtUrls NOTIFY briefingArtChanged)
     Q_PROPERTY(QString gameOverReason READ gameOverReason NOTIFY stateChanged)
 
+    // Part 2: Same-morning revised opening & M01 Rescue Prof. Sen state
+    Q_PROPERTY(int openingStage READ openingStage NOTIFY openingStageChanged)
+    Q_PROPERTY(QString timeBadgeText READ timeBadgeText NOTIFY openingStageChanged)
+    Q_PROPERTY(bool attackStarted READ attackStarted NOTIFY openingStageChanged)
+    Q_PROPERTY(bool cellNetworkUnavailable READ cellNetworkUnavailable NOTIFY openingStageChanged)
+    Q_PROPERTY(bool phoneCallsDisabled READ phoneCallsDisabled NOTIFY openingStageChanged)
+    Q_PROPERTY(bool phoneCallActive READ phoneCallActive NOTIFY openingStageChanged)
+    Q_PROPERTY(QString phoneCallStatus READ phoneCallStatus NOTIFY openingStageChanged)
+    Q_PROPERTY(bool showLabBenchReadout READ showLabBenchReadout NOTIFY openingStageChanged)
+
 public:
     enum GameState {
         MainMenu = 0,
@@ -82,6 +96,17 @@ public:
     };
     Q_ENUM(Difficulty)
 
+    enum OpeningStage {
+        StageNone = 0,
+        StagePeacefulMorningCall1 = 1,
+        StageSkyFracture = 2,
+        StageEmergencyCall2 = 3,
+        StageM01Active = 4,
+        StageM01LabArrival = 5,
+        StageM01Complete = 6
+    };
+    Q_ENUM(OpeningStage)
+
     explicit GameManager(QObject *parent = nullptr);
 
     void initialize(VehicleController *vehicle, MissionSystem *missions,
@@ -96,7 +121,24 @@ public:
         m_npcSys = npcs;
         m_taskSys = tasks;
     }
+    void setPart2Systems(TrafficSystem *traffic, InvasionDirector *invasion,
+                         RoadObstacleSystem *obstacles, VfxSystem *vfx);
     Q_INVOKABLE void tick(float dt);
+
+    int openingStage() const { return static_cast<int>(m_openingStage); }
+    QString timeBadgeText() const;
+    bool attackStarted() const;
+    bool cellNetworkUnavailable() const { return m_cellNetworkUnavailable; }
+    bool phoneCallsDisabled() const { return m_cellNetworkUnavailable; }
+    bool phoneCallActive() const { return m_phoneCallActive; }
+    QString phoneCallStatus() const { return m_phoneCallStatus; }
+    bool showLabBenchReadout() const { return m_showLabBenchReadout; }
+
+    Q_INVOKABLE void onSkyFractureFinished();
+    Q_INVOKABLE void skipPhoneCallAndAdvance();
+    Q_INVOKABLE void triggerPhaseBSkyFracture();
+    Q_INVOKABLE void beginM01RescueMission();
+    Q_INVOKABLE void dismissLabCompletion();
 
     int state() const { return static_cast<int>(m_state); }
     int introPhase() const { return static_cast<int>(m_introPhase); }
@@ -161,6 +203,8 @@ signals:
     void exploreLocationRequested(float x, float y, float z, float yawDeg, float pitchDeg);
     void requestSlotThumbnailCapture();
     void sandboxResetRequested();
+    void openingStageChanged();
+    void phaseBSkyFractureRequested();
 
 private:
     void loadSettings();
@@ -182,7 +226,20 @@ private:
     PlayerCharacter *m_playerChar = nullptr;
     NpcSystem *m_npcSys = nullptr;
     NpcTaskSystem *m_taskSys = nullptr;
+    TrafficSystem *m_traffic = nullptr;
+    InvasionDirector *m_invasion = nullptr;
+    RoadObstacleSystem *m_obstacles = nullptr;
+    VfxSystem *m_vfx = nullptr;
     QString m_gameOverReason;
+
+    OpeningStage m_openingStage = StageNone;
+    bool m_cellNetworkUnavailable = false;
+    bool m_phoneCallActive = false;
+    QString m_phoneCallStatus;
+    bool m_showLabBenchReadout = false;
+    float m_stageTimer = 0.0f;
+    bool m_warn60Sent = false;
+    bool m_warn25Sent = false;
 
     GameState m_state = MainMenu;
     GameState m_prePauseState = Playing;

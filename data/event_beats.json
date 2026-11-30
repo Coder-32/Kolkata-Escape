@@ -3,6 +3,42 @@
   "spacingTargetMeters": "600-900",
   "beats": [
     {
+      "id": "BEAT_M01_BIJOYGARH_TREE",
+      "missionId": "M01_RESCUE_SEN",
+      "type": "blocked_detour",
+      "distAlongLegM": 850.0,
+      "east_m": -655.5,
+      "north_m": -476.1,
+      "triggerRadiusM": 85.0,
+      "telegraphSec": 2.5,
+      "headline": "FALLEN BANYAN ACROSS BIJOYGARH",
+      "controlRadio": "Ramesh: 'Fallen tree across Bijoygarh Main Road! Pull up close and hold E to winch it aside — or take the side lane!'"
+    },
+    {
+      "id": "BEAT_M01_MINAPARA_STRIKE",
+      "missionId": "M01_RESCUE_SEN",
+      "type": "small_strike",
+      "distAlongLegM": 2350.0,
+      "east_m": -1490.5,
+      "north_m": -1340.0,
+      "triggerRadiusM": 70.0,
+      "telegraphSec": 3.0,
+      "headline": "MINAPARA TRANSFORMER BLAST",
+      "controlRadio": "Rift shockwaves rocking Minapara Road ahead! Dodge the blast radius and reach Ranikuthi fast!"
+    },
+    {
+      "id": "BEAT_M01_RANIKUTHI_FLEE",
+      "missionId": "M01_RESCUE_SEN",
+      "type": "crowd_fleeing",
+      "distAlongLegM": 2850.0,
+      "east_m": -1844.9,
+      "north_m": -1489.7,
+      "triggerRadiusM": 75.0,
+      "telegraphSec": 2.5,
+      "headline": "RANIKUTHI RESIDENTS EVACUATING",
+      "controlRadio": "Civilians evacuating into shelters — shattered branches on the lane! Pull close and winch clear!"
+    },
+    {
       "id": "BEAT_001",
       "missionId": "M03",
       "type": "blocked_detour",

@@ -1,6 +1,7 @@
 #include "VehicleController.h"
 #include "CampusBuilder.h"
 #include "CrashFXSystem.h"
+#include "RoadObstacleSystem.h"
 #include "StreetFurniture.h"
 #include "TrafficSystem.h"
 
@@ -898,6 +899,16 @@ void VehicleController::resolveStaticSegments(float dt) {
         if (std::hypot(m_x - seg.p1.x(), m_z - seg.p1.y()) < 25.0f ||
             std::hypot(m_x - seg.p2.x(), m_z - seg.p2.y()) < 25.0f) {
             testSegment(seg.p1, seg.p2, seg.name);
+        }
+    }
+
+    // Test active road obstacles (fallen trees, debris, abandoned vehicles, craters)
+    if (m_roadObstacles) {
+        std::vector<std::tuple<QPointF, QPointF, QString>> barriers;
+        if (m_roadObstacles->queryCollisionsNear(m_x, m_y, m_z, barriers)) {
+            for (const auto &b : barriers) {
+                testSegment(std::get<0>(b), std::get<1>(b), std::get<2>(b));
+            }
         }
     }
 

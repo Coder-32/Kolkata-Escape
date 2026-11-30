@@ -5,12 +5,16 @@
 #include "DamageStateSystem.h"
 #include "DialogueSystem.h"
 #include "EventScheduler.h"
+#include "InvasionDirector.h"
 #include "Minimap.h"
 #include "MissionSystem.h"
 #include "NpcSystem.h"
 #include "NpcTaskSystem.h"
 #include "PlayerCharacter.h"
+#include "RoadObstacleSystem.h"
+#include "TrafficSystem.h"
 #include "VehicleController.h"
+#include "VfxSystem.h"
 
 #include <QDateTime>
 #include <QDebug>
@@ -69,6 +73,24 @@ void GameManager::initialize(VehicleController *vehicle, MissionSystem *missions
             if (m_storyActive && m_events) {
                 m_events->notifyMissionState(mid, QStringLiteral("on_complete"));
             }
+            if (m_storyActive && mid == QLatin1String("M01_RESCUE_SEN") && m_openingStage == StageM01Active) {
+                m_openingStage = StageM01LabArrival;
+                m_stageTimer = 0.0f;
+                m_showLabBenchReadout = true;
+                m_missions->setTimerPaused(true);
+                if (m_npcSys) {
+                    m_npcSys->commandAlightVehicle(QStringLiteral("prof_sen"), true);
+                    m_npcSys->commandNavigateTo(QStringLiteral("prof_sen"), 18.0f, -49.0f, 0.0f);
+                }
+                if (m_vfx) {
+                    m_vfx->spawnSparks(QVector3D(18.0f, 3.2f, -49.0f), QVector3D(0, 1, 0), 20, QColor(80, 235, 255));
+                }
+                if (m_dialogue) {
+                    m_dialogue->playDialogue(QStringLiteral("DLG_M01_LAB_ARRIVAL"), false);
+                }
+                emit openingStageChanged();
+                qInfo() << "[GameManager] M01 arrived at Prajukti Bhavan — starting Signal Processing Lab scene.";
+            }
         });
         connect(m_missions, &MissionSystem::missionFailed, this, [this](const QString &, const QString &reason) {
             if (m_storyActive && m_state == Playing) {
@@ -97,6 +119,31 @@ void GameManager::initialize(VehicleController *vehicle, MissionSystem *missions
     applyDifficultyToSystems();
 }
 
+void GameManager::setPart2Systems(TrafficSystem *traffic, InvasionDirector *invasion,
+                                  RoadObstacleSystem *obstacles, VfxSystem *vfx) {
+    m_traffic = traffic;
+    m_invasion = invasion;
+    m_obstacles = obstacles;
+    m_vfx = vfx;
+}
+
+QString GameManager::timeBadgeText() const {
+    if (m_openingStage == StagePeacefulMorningCall1 || m_openingStage == StageSkyFracture) {
+        return QStringLiteral("08:12 AM — ATTACK DAY");
+    }
+    if (m_openingStage == StageEmergencyCall2) {
+        return QStringLiteral("08:14 AM — ATTACK BEGINNING");
+    }
+    if (m_openingStage >= StageM01Active) {
+        return QStringLiteral("08:15 AM — ATTACK DAY");
+    }
+    return QStringLiteral("08:12 AM — FRIDAY");
+}
+
+bool GameManager::attackStarted() const {
+    return m_openingStage >= StageEmergencyCall2 || m_openingStage == StageNone;
+}
+
 void GameManager::tick(float dt) {
     if (m_state == Playing || m_state == ExploreMap) {
         m_playTimeSec += dt;
@@ -109,7 +156,76 @@ void GameManager::tick(float dt) {
         if (m_dialogue) {
             m_dialogue->tick(dt);
         }
-        if (m_events && m_vehicle && m_missions && !m_missions->campaignComplete()) {
+
+        // Part 2 Same-Morning Revised Opening & M01 Progression
+        if (m_openingStage == StagePeacefulMorningCall1) {
+            if (!m_dialogue || !m_dialogue->active()) {
+                m_stageTimer += dt;
+                if (m_stageTimer >= 0.8f) {
+                    triggerPhaseBSkyFracture();
+                    return;
+                }
+            }
+        } else if (m_openingStage == StageEmergencyCall2) {
+            if (m_dialogue && m_dialogue->active() &&
+                m_dialogue->speaker().contains(QLatin1String("Static")) && !m_cellNetworkUnavailable) {
+                m_phoneCallStatus = QStringLiteral("SIGNAL INTERFERENCE • CONNECTION DEGRADING...");
+                emit openingStageChanged();
+            }
+            if (!m_dialogue || !m_dialogue->active()) {
+                if (!m_cellNetworkUnavailable) {
+                    m_cellNetworkUnavailable = true;
+                    m_phoneCallActive = false;
+                    m_phoneCallStatus = QStringLiteral("CELLULAR NETWORK UNAVAILABLE — MOBILE CALLS DISABLED");
+                    m_stageTimer = 0.0f;
+                    emit openingStageChanged();
+                    qInfo() << "[GameManager] Phase C cellular network failure triggered.";
+                }
+                m_stageTimer += dt;
+                if (m_stageTimer >= 1.5f) {
+                    beginM01RescueMission();
+                    return;
+                }
+            }
+        } else if (m_openingStage == StageM01Active) {
+            if (m_missions && m_missions->missionId() == QLatin1String("M01_RESCUE_SEN") &&
+                m_missions->sequencePhase() == MissionSystem::SeqActiveStep) {
+                const float rem = m_missions->timeRemainingSec();
+                if (!m_warn60Sent && rem <= 60.0f && rem > 0.0f) {
+                    m_warn60Sent = true;
+                    if (m_vfx && m_vehicle) {
+                        m_vfx->spawnDust(QVector3D(m_vehicle->posX(), m_vehicle->posY(), m_vehicle->posZ()), 1.4f, 12);
+                    }
+                    if (m_dialogue) {
+                        m_dialogue->enqueueLine(QStringLiteral("Emergency Alert"),
+                                                QStringLiteral("Ranikuthi grid buckling — under 60 seconds to reach or extract Prof. Sen!"),
+                                                3.4f, true);
+                    }
+                }
+                if (!m_warn25Sent && rem <= 25.0f && rem > 0.0f) {
+                    m_warn25Sent = true;
+                    if (m_vehicle) m_vehicle->shake(0.45f);
+                    if (m_dialogue) {
+                        m_dialogue->enqueueLine(QStringLiteral("Emergency Alert"),
+                                                QStringLiteral("CRITICAL: 25 seconds remaining before collapse isolates the zone!"),
+                                                3.2f, true);
+                    }
+                }
+            }
+        } else if (m_openingStage == StageM01LabArrival) {
+            if (!m_dialogue || !m_dialogue->active()) {
+                m_stageTimer += dt;
+                if (m_stageTimer >= 1.0f) {
+                    m_openingStage = StageM01Complete;
+                    m_showLabBenchReadout = false;
+                    emit openingStageChanged();
+                    saveCurrentSlot();
+                    qInfo() << "[GameManager] M01_RESCUE_SEN complete cleanly at Signal Processing Laboratory.";
+                }
+            }
+        }
+
+        if (attackStarted() && m_events && m_vehicle && m_missions && !m_missions->campaignComplete()) {
             m_events->tick(dt, m_vehicle->posX(), -m_vehicle->posZ(), m_missions->missionId());
         }
         if (m_vehicle && m_vehicle->health() <= 0.01f) {
@@ -285,6 +401,14 @@ void GameManager::startNewGame(int slotIndex, int difficultyLevel) {
     }
     if (m_npcSys && m_vehicle) {
         m_npcSys->spawnDefaultStoryCast(m_vehicle->posX(), m_vehicle->posZ());
+        m_npcSys->spawnNpc(QStringLiteral("prof_sen"), QStringLiteral("Professor Sen"),
+                           QStringLiteral("Signal Processing Prof."),
+                           -1917.6f, 1638.5f, QColor(QStringLiteral("#E2E8F0")), false, true);
+        if (auto *sen = m_npcSys->findNpc(QStringLiteral("prof_sen"))) {
+            sen->hairColor = QColor(QStringLiteral("#E5E7EB"));
+            sen->pantsColor = QColor(QStringLiteral("#334155"));
+            sen->badgeColor = QColor(QStringLiteral("#FBBF24"));
+        }
     }
     if (m_taskSys) {
         m_taskSys->resetAllTasks();
@@ -292,23 +416,47 @@ void GameManager::startNewGame(int slotIndex, int difficultyLevel) {
     if (m_dialogue) m_dialogue->clear();
     if (m_events) m_events->clearOverrides();
     if (m_checkpoints) m_checkpoints->clear();
+    if (m_traffic) {
+        m_traffic->setEmergencyState(TrafficSystem::EmergencyNormal);
+    }
+    if (m_damage) {
+        m_damage->setActLevel(-1);
+    }
+    if (m_vfx) {
+        m_vfx->clearAll();
+        m_vfx->setVeilGameplayEnabled(false);
+    }
+    if (m_obstacles) {
+        m_obstacles->resetAllObstacles();
+    }
     if (m_missions) {
         m_missions->restartCampaign();
+        m_missions->setTimerPaused(true);
+        m_missions->setSequencePhase(MissionSystem::SeqIdle);
+        m_missions->setDynamicBlockedEdges({});
     }
     applyDifficultyToSystems();
-    if (m_checkpoints) {
-        m_checkpoints->recordMissionStart(m_vehicle, m_missions, static_cast<int>(m_difficulty));
+
+    // Part 2 Revised Same-Morning Opening: Start live 08:12 AM morning at JU Gate 3 with Prof. Sen's 1st call
+    m_openingStage = StagePeacefulMorningCall1;
+    m_cellNetworkUnavailable = false;
+    m_phoneCallActive = true;
+    m_phoneCallStatus = QStringLiteral("CONNECTED • PROF. SEN (08:12 AM)");
+    m_showLabBenchReadout = false;
+    m_stageTimer = 0.0f;
+    m_warn60Sent = false;
+    m_warn25Sent = false;
+    m_introSeen = false;
+
+    m_state = Playing;
+    if (m_dialogue) {
+        m_dialogue->playDialogue(QStringLiteral("DLG_PHASE_A_CALL1"), false);
     }
     saveCurrentSlot();
-
-    // Flow after New Game & difficulty: (1) Story Slides -> (2) The Incident -> (3) Briefing -> Prologue
-    m_introPhase = IntroSlides;
-    m_state = StoryIntro;
     emit saveDataChanged();
-    emit introPhaseChanged();
+    emit openingStageChanged();
     emit stateChanged();
-    emit newIntroRequested(false);
-    qInfo() << "[GameManager] New Game started (New Intro: Story Slides) | Slot:" << m_activeSlot << "| Difficulty:" << difficultyLabel();
+    qInfo() << "[GameManager] New Game started (Phase A: 08:12 AM Morning + 1st Call) | Slot:" << m_activeSlot << "| Difficulty:" << difficultyLabel();
 }
 
 bool GameManager::continueSlot(int slotIndex) {
@@ -471,9 +619,16 @@ void GameManager::captureSlotThumbnail(const QImage &grabbedImage) {
 
 void GameManager::startExploreMap(const QString &locationId) {
     m_storyActive = false;
+    m_openingStage = StageNone;
+    m_cellNetworkUnavailable = false;
+    m_phoneCallActive = false;
+    m_showLabBenchReadout = false;
     m_state = ExploreMap;
     if (m_act0) m_act0->stopAct0();
+    if (m_traffic) m_traffic->setEmergencyState(TrafficSystem::EmergencyNormal);
     if (m_damage) m_damage->setActLevel(-1);
+    if (m_obstacles) m_obstacles->resetAllObstacles();
+    if (m_missions) m_missions->setDynamicBlockedEdges({});
     if (m_dialogue) m_dialogue->clear();
     if (m_events) m_events->clearOverrides();
     if (m_minimap) m_minimap->cancelRoute();
@@ -542,6 +697,34 @@ void GameManager::startCutscene(const QString &cutsceneId) {
 
 void GameManager::restartFromCheckpoint() {
     if (m_storyActive) {
+        if (m_openingStage == StageM01Active || m_missions->missionId() == QLatin1String("M01_RESCUE_SEN")) {
+            m_openingStage = StageM01Active;
+            m_warn60Sent = false;
+            m_warn25Sent = false;
+            m_showLabBenchReadout = false;
+            if (m_vehicle) {
+                m_vehicle->repairVehicle();
+                m_vehicle->resetToRoad();
+            }
+            if (m_playerChar) m_playerChar->forceReturnToCarImmediate();
+            if (m_npcSys && m_vehicle) {
+                m_npcSys->spawnDefaultStoryCast(m_vehicle->posX(), m_vehicle->posZ());
+                m_npcSys->spawnNpc(QStringLiteral("prof_sen"), QStringLiteral("Professor Sen"),
+                                   QStringLiteral("Signal Processing Prof."),
+                                   -1917.6f, 1638.5f, QColor(QStringLiteral("#E2E8F0")), false, true);
+                if (auto *sen = m_npcSys->findNpc(QStringLiteral("prof_sen"))) {
+                    sen->hairColor = QColor(QStringLiteral("#E5E7EB"));
+                    sen->pantsColor = QColor(QStringLiteral("#334155"));
+                    sen->badgeColor = QColor(QStringLiteral("#FBBF24"));
+                }
+            }
+            if (m_obstacles) m_obstacles->resetAllObstacles();
+            beginM01RescueMission();
+            m_state = Playing;
+            emit openingStageChanged();
+            emit stateChanged();
+            return;
+        }
         if (m_checkpoints && m_checkpoints->hasCheckpoint()) {
             m_checkpoints->respawnAtCheckpoint(m_vehicle, m_missions, static_cast<int>(m_difficulty));
             if (m_dialogue) m_dialogue->clear();
@@ -564,6 +747,7 @@ void GameManager::returnToMainMenu() {
         saveCurrentSlot();
     }
     if (m_act0) m_act0->stopAct0();
+    if (m_traffic) m_traffic->setEmergencyState(TrafficSystem::EmergencyNormal);
     if (m_damage) m_damage->setActLevel(-1);
     if (m_dialogue) m_dialogue->clear();
     if (m_events) m_events->clearOverrides();
@@ -571,9 +755,129 @@ void GameManager::returnToMainMenu() {
     if (m_playerChar) m_playerChar->forceReturnToCarImmediate();
     emit sandboxResetRequested();
     m_storyActive = false;
+    m_openingStage = StageNone;
+    m_cellNetworkUnavailable = false;
+    m_phoneCallActive = false;
+    m_showLabBenchReadout = false;
     m_state = MainMenu;
+    emit openingStageChanged();
     emit stateChanged();
     qInfo() << "[GameManager] Returned to Main Menu";
+}
+
+void GameManager::triggerPhaseBSkyFracture() {
+    m_openingStage = StageSkyFracture;
+    m_phoneCallActive = false;
+    m_phoneCallStatus.clear();
+    m_stageTimer = 0.0f;
+    m_introPhase = IntroBaking;
+    m_state = StoryIntro;
+    emit openingStageChanged();
+    emit introPhaseChanged();
+    emit stateChanged();
+    emit phaseBSkyFractureRequested();
+    qInfo() << "[GameManager] Phase B: Reusing existing IncidentPlayer sky-fracture sequence!";
+}
+
+void GameManager::onSkyFractureFinished() {
+    if (m_openingStage == StageSkyFracture) {
+        m_openingStage = StageEmergencyCall2;
+        m_stageTimer = 0.0f;
+        m_cellNetworkUnavailable = false;
+        m_phoneCallActive = true;
+        m_phoneCallStatus = QStringLiteral("URGENT CALL • PROF. SEN (RANIKUTHI)");
+        m_introSeen = true;
+
+        if (m_traffic) m_traffic->setEmergencyState(TrafficSystem::CityUnderAttack);
+        if (m_damage) m_damage->setActLevel(1);
+        if (m_vfx) m_vfx->setVeilGameplayEnabled(true);
+        if (m_obstacles && m_missions) {
+            m_obstacles->resetAllObstacles();
+            m_missions->setDynamicBlockedEdges(m_obstacles->blockedEdges());
+        }
+        if (m_dialogue) {
+            m_dialogue->clear();
+            m_dialogue->playDialogue(QStringLiteral("DLG_PHASE_C_CALL2"), false);
+        }
+
+        m_state = Playing;
+        emit openingStageChanged();
+        emit stateChanged();
+        qInfo() << "[GameManager] Phase C: Emergency evacuation active + 2nd Urgent Call from Ranikuthi.";
+    } else if (m_state == StoryIntro) {
+        setIntroPhase(IntroBriefing);
+    }
+}
+
+void GameManager::skipPhoneCallAndAdvance() {
+    if (m_dialogue) m_dialogue->clear();
+    if (m_openingStage == StagePeacefulMorningCall1) {
+        triggerPhaseBSkyFracture();
+    } else if (m_openingStage == StageEmergencyCall2) {
+        m_cellNetworkUnavailable = true;
+        m_phoneCallActive = false;
+        m_phoneCallStatus = QStringLiteral("CELLULAR NETWORK UNAVAILABLE — MOBILE CALLS DISABLED");
+        beginM01RescueMission();
+    } else if (m_openingStage == StageM01LabArrival) {
+        m_openingStage = StageM01Complete;
+        m_showLabBenchReadout = false;
+        emit openingStageChanged();
+    }
+}
+
+void GameManager::beginM01RescueMission() {
+    m_openingStage = StageM01Active;
+    m_introSeen = true;
+    m_phoneCallActive = false;
+    m_cellNetworkUnavailable = true;
+    m_phoneCallStatus = QStringLiteral("CELLULAR NETWORK UNAVAILABLE — MOBILE CALLS DISABLED");
+    m_warn60Sent = false;
+    m_warn25Sent = false;
+    m_state = Playing;
+
+    if (m_traffic) m_traffic->setEmergencyState(TrafficSystem::CityUnderAttack);
+    if (m_damage) m_damage->setActLevel(1);
+    if (m_vfx) m_vfx->setVeilGameplayEnabled(true);
+    if (m_npcSys && !m_npcSys->findNpc(QStringLiteral("prof_sen"))) {
+        m_npcSys->spawnNpc(QStringLiteral("prof_sen"), QStringLiteral("Professor Sen"),
+                           QStringLiteral("Signal Processing Prof."),
+                           -1917.6f, 1638.5f, QColor(QStringLiteral("#E2E8F0")), false, true);
+        if (auto *sen = m_npcSys->findNpc(QStringLiteral("prof_sen"))) {
+            sen->hairColor = QColor(QStringLiteral("#E5E7EB"));
+            sen->pantsColor = QColor(QStringLiteral("#334155"));
+            sen->badgeColor = QColor(QStringLiteral("#FBBF24"));
+        }
+    }
+    if (m_missions) {
+        m_missions->activateMissionById(QStringLiteral("M01_RESCUE_SEN"), true);
+        if (m_obstacles) {
+            m_missions->setDynamicBlockedEdges(m_obstacles->blockedEdges());
+        }
+        m_missions->setTimerPaused(false);
+        m_missions->setSequencePhase(MissionSystem::SeqActiveStep);
+    }
+    if (m_checkpoints && m_missions) {
+        m_checkpoints->recordMissionStart(m_vehicle, m_missions, static_cast<int>(m_difficulty));
+    }
+    if (m_events && m_missions) {
+        m_events->resetForMission(m_missions->missionId());
+        m_events->notifyMissionState(m_missions->missionId(), QStringLiteral("on_start"));
+    }
+    if (m_dialogue) {
+        m_dialogue->playDialogue(QStringLiteral("DLG_M01_START"), true);
+    }
+    saveCurrentSlot();
+    emit openingStageChanged();
+    emit stateChanged();
+    qInfo() << "[GameManager] M01_RESCUE_SEN active (Emergency Evacuation + In-Car Winch + Timer Active).";
+}
+
+void GameManager::dismissLabCompletion() {
+    if (m_openingStage == StageM01Complete) {
+        m_openingStage = StageNone;
+        emit openingStageChanged();
+        returnToMainMenu();
+    }
 }
 
 void GameManager::setIntroPhase(int phase) {

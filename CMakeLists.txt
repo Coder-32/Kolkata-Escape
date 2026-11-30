@@ -100,6 +100,8 @@ qt_add_executable(KolkataEscape
     src/NpcSystem.cpp
     src/NpcTaskSystem.h
     src/NpcTaskSystem.cpp
+    src/RoadObstacleSystem.h
+    src/RoadObstacleSystem.cpp
 )
 
 set_source_files_properties(qml/Scene.qml PROPERTIES

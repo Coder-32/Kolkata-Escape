@@ -137,6 +137,9 @@ bool NpcSystem::setState(const QString &id, int newStateInt) {
     if (!n || !n->alive) return false;
     const NpcState next = static_cast<NpcState>(std::clamp(newStateInt, 0, 7));
     if (n->state == next) return false;
+    if (next != Seated && next != Boarding && next != WalkingToCar && next != Alighting) {
+        n->seatIndex = -1;
+    }
     n->state = next;
     syncModelsAndMission();
     emit npcsChanged();
@@ -147,7 +150,7 @@ int NpcSystem::allocateFreeSeat() const {
     bool used[4] = {false, false, false, false};
     for (const auto &n : m_npcs) {
         if (n.alive && n.seatIndex >= 0 && n.seatIndex < 4 &&
-            (n.state == Seated || n.state == Boarding || n.state == Alighting)) {
+            (n.state == Seated || n.state == WalkingToCar || n.state == Boarding || n.state == Alighting)) {
             used[n.seatIndex] = true;
         }
     }
@@ -197,7 +200,7 @@ bool NpcSystem::commandNavigateTo(const QString &id, float worldX, float worldZ,
 bool NpcSystem::commandBoardVehicle(const QString &id) {
     NpcEntity *n = findNpc(id);
     if (!n || !n->alive || !n->eligibleForBoarding || !m_vehicle) return false;
-    if (n->state == Seated || n->state == Boarding) return false;
+    if (n->state == Seated || n->state == Boarding || n->state == WalkingToCar) return false;
 
     const int seat = allocateFreeSeat();
     if (seat < 0) {
@@ -562,6 +565,7 @@ void NpcSystem::syncModelsAndMission() {
         row[QStringLiteral("skinColor")] = n.skinColor;
         row[QStringLiteral("hairColor")] = n.hairColor;
         row[QStringLiteral("badgeColor")] = n.badgeColor;
+        row[QStringLiteral("scale")] = n.scale;
         row[QStringLiteral("seatIndex")] = n.seatIndex;
         row[QStringLiteral("alive")] = n.alive;
         row[QStringLiteral("isInjured")] = n.isInjured;

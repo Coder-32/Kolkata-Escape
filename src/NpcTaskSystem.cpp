@@ -235,6 +235,21 @@ bool NpcTaskSystem::assignTaskToNpc(const QString &taskId, const QString &npcId)
     auto *n1 = m_npcs->findNpc(primaryId);
     if (!n1 || !n1->alive) return false;
 
+    auto releaseSeatedForTask = [&](NpcSystem::NpcEntity *npc) {
+        if (npc && npc->state == NpcSystem::Seated) {
+            npc->seatIndex = -1;
+            if (m_vehicle) {
+                const float rad = m_vehicle->yawDeg() * kDegToRad;
+                const float lx = -1.4f, lz = 0.35f;
+                const float c = std::cos(-rad), s = std::sin(-rad);
+                npc->pos = QVector3D(m_vehicle->posX() + lx * c + lz * s,
+                                     m_vehicle->posY(),
+                                     m_vehicle->posZ() - lx * s + lz * c);
+            }
+        }
+    };
+    releaseSeatedForTask(n1);
+
     // Position TreatInjured next to targetNpcId if specified
     if (t->type == TreatInjured && !t->targetNpcId.isEmpty()) {
         if (const auto *pat = m_npcs->findNpc(t->targetNpcId)) {
@@ -259,6 +274,7 @@ bool NpcTaskSystem::assignTaskToNpc(const QString &taskId, const QString &npcId)
             failTask(*t, QStringLiteral("Need 2 healthy NPCs for stretcher"));
             return false;
         }
+        releaseSeatedForTask(n2);
         n2->assignedTaskId = t->id;
         n2->taskLabel = t->title;
         n2->showTaskBar = false;
@@ -377,6 +393,18 @@ bool NpcTaskSystem::handlePrimaryInteract() {
         return false;
     }
 
+    if (m_contextAction.startsWith(QLatin1String("mission_npc:")) && m_missions && m_npcs) {
+        const QString npcId = m_contextAction.mid(12);
+        auto *npc = m_npcs->findNpc(npcId);
+        if (npc) {
+            npc->eligibleForBoarding = true;
+            m_npcs->commandBoardVehicle(npcId);
+        }
+        m_missions->completeCurrentInteractStep();
+        updateContextPrompt();
+        return true;
+    }
+
     if (!m_player->onFoot()) {
         return m_player->beginExitCar();
     }
@@ -413,6 +441,24 @@ void NpcTaskSystem::updateContextPrompt() {
     if (m_player->inVehicleTransition()) {
         nextPrompt.clear();
         nextAction.clear();
+    } else if (m_missions && m_npcs &&
+               (m_missions->sequencePhase() == MissionSystem::SeqActiveStep ||
+                m_missions->sequencePhase() == MissionSystem::SeqMarkerReveal) &&
+               m_missions->currentStepType() == QLatin1String("interact_npc")) {
+        const QString targetNpc = m_missions->currentStepNpcId();
+        const auto *npc = m_npcs->findNpc(targetNpc);
+        const float px = m_player->onFoot() ? m_player->posX() : (m_vehicle ? m_vehicle->posX() : 0.0f);
+        const float pz = m_player->onFoot() ? m_player->posZ() : (m_vehicle ? m_vehicle->posZ() : 0.0f);
+        const float dNpc = npc ? std::hypot(px - npc->pos.x(), pz - npc->pos.z()) : 999.0f;
+        const bool speedOk = m_player->onFoot() || !m_vehicle || std::abs(m_vehicle->speedKmh()) <= 18.0f;
+        const float maxRange = m_player->onFoot() ? 4.5f : 18.0f;
+        if (npc && dNpc <= maxRange && speedOk) {
+            nextPrompt = QStringLiteral("E: CONTACT %1").arg(npc->name.toUpper());
+            nextAction = QStringLiteral("mission_npc:") + npc->id;
+        } else if (!m_player->onFoot() && m_vehicle && std::abs(m_vehicle->speedKmh()) <= 5.0f) {
+            nextPrompt = QStringLiteral("E: Exit Vehicle");
+            nextAction = QStringLiteral("exit_car");
+        }
     } else if (!m_player->onFoot()) {
         if (m_vehicle && std::abs(m_vehicle->speedKmh()) <= 5.0f) {
             nextPrompt = QStringLiteral("E: Exit Vehicle");

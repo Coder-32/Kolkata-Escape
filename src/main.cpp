@@ -33,6 +33,7 @@
 #include "PlayerCharacter.h"
 #include "NpcSystem.h"
 #include "NpcTaskSystem.h"
+#include "RoadObstacleSystem.h"
 #include <QElapsedTimer>
 #include <cmath>
 #ifdef ENABLE_RACE_MODE
@@ -163,7 +164,13 @@ int main(int argc, char *argv[]) {
     npcTaskSystem.initialize(&navSystem, &npcSystem, &playerChar, &vehicleCtrl,
                              &missionSystem, &dialogueSystem, &vfxSystem, &act0System);
     npcTaskSystem.loadJson(QStringLiteral(KOLKATA_DATA_DIR "/npc_tasks.json"));
+    RoadObstacleSystem roadObstacles(&loader);
+    roadObstacles.loadFromFile(QStringLiteral(KOLKATA_DATA_DIR "/road_obstacles.json"));
+    vehicleCtrl.setRoadObstacleSystem(&roadObstacles);
+    QObject::connect(&roadObstacles, &RoadObstacleSystem::blockedEdgesUpdated,
+                     &missionSystem, &MissionSystem::setDynamicBlockedEdges);
     gameManager.setCharacterSystems(&playerChar, &npcSystem, &npcTaskSystem);
+    gameManager.setPart2Systems(&trafficSystem, &invasionDirector, &roadObstacles, &vfxSystem);
 
     MarkerVisibility markerVisibility;
     markerVisibility.initialize(&gameManager, &missionSystem);
@@ -194,6 +201,11 @@ int main(int argc, char *argv[]) {
         incidentPlayer.startSequence(pendingForceRebake, gameManager.reduceMotion());
         pendingForceRebake = false;
     });
+    QObject::connect(&gameManager, &GameManager::phaseBSkyFractureRequested, &gameManager, [&]() {
+        slidePlayer.stop();
+        incidentPlayer.stop();
+        incidentPlayer.startSequence(false, gameManager.reduceMotion());
+    });
     QObject::connect(&incidentPlayer, &IncidentPlayer::modeChanged, &gameManager, [&]() {
         if (gameManager.state() == GameManager::StoryIntro &&
             (incidentPlayer.mode() == IncidentPlayer::ModePlayingBaked ||
@@ -202,13 +214,11 @@ int main(int argc, char *argv[]) {
         }
     });
     QObject::connect(&incidentPlayer, &IncidentPlayer::incidentFinished, &gameManager, [&gameManager]() {
-        if (gameManager.state() == GameManager::StoryIntro) {
-            gameManager.setIntroPhase(GameManager::IntroBriefing);
-        }
+        gameManager.onSkyFractureFinished();
     });
     QObject::connect(&gameManager, &GameManager::stateChanged, &gameManager, [&]() {
         if (gameManager.state() == GameManager::Playing && gameManager.storyActive()) {
-            vfxSystem.setVeilGameplayEnabled(true);
+            vfxSystem.setVeilGameplayEnabled(gameManager.attackStarted());
         }
         if (gameManager.state() != GameManager::StoryIntro) {
             slidePlayer.stop();
@@ -279,6 +289,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("playerChar", &playerChar);
     engine.rootContext()->setContextProperty("npcSystem", &npcSystem);
     engine.rootContext()->setContextProperty("npcTaskSystem", &npcTaskSystem);
+    engine.rootContext()->setContextProperty("roadObstacles", &roadObstacles);
 #ifdef ENABLE_RACE_MODE
     race::RaceManager raceManager;
     raceManager.initialize(&loader, &streetFurniture);
@@ -1459,7 +1470,10 @@ int main(int argc, char *argv[]) {
 
             // Test A: Intro preservation & Act0 protection vs exit speed restriction
             gameManager.startNewGame(1, GameManager::Normal);
-            const bool introPreserved = (gameManager.state() == GameManager::StoryIntro) &&
+            const bool morningOk = (gameManager.state() == GameManager::Playing) &&
+                                   (gameManager.openingStage() == GameManager::StagePeacefulMorningCall1);
+            gameManager.replayIntroCinematic(false);
+            const bool introPreserved = morningOk && (gameManager.state() == GameManager::StoryIntro) &&
                                         (gameManager.introPhase() == GameManager::IntroSlides);
             gameManager.finishBriefingAndStartPrologue();
             const bool act0LockedExit = act0System.active() && !npcTaskSystem.handlePrimaryInteract();
@@ -1476,7 +1490,7 @@ int main(int argc, char *argv[]) {
             // Stop car and exit beside RHD door
             vehicleCtrl.teleportToPose(-138.4f, 0.0f, -174.0f, -158.8f);
             const bool exitedOk = playerChar.beginExitCar();
-            for (int i = 0; i < 65; ++i) {
+            for (int i = 0; i < 80; ++i) {
                 playerChar.tick(0.016f);
                 npcTaskSystem.tick(0.016f);
             }
@@ -1515,7 +1529,7 @@ int main(int argc, char *argv[]) {
             playerChar.teleportPose(vehicleCtrl.posX() + 1.5f, vehicleCtrl.posY(), vehicleCtrl.posZ() + 0.5f, 0.0f);
             for (int i = 0; i < 5; ++i) playerChar.tick(0.016f);
             const bool reEntered = playerChar.beginEnterCar();
-            for (int i = 0; i < 65; ++i) playerChar.tick(0.016f);
+            for (int i = 0; i < 80; ++i) playerChar.tick(0.016f);
             const bool inCarAgain = reEntered && !playerChar.onFoot() && vehicleCtrl.driverSeated() &&
                                     (inputRouter.activeTarget() == QStringLiteral("car"));
             qInfo() << "[Test C: Car Re-Entry] ok=" << inCarAgain;
@@ -1523,20 +1537,22 @@ int main(int argc, char *argv[]) {
 
             // Test D: NPC Spawning, 4-seat cabin capacity, boarding & alighting
             npcSystem.spawnDefaultStoryCast(vehicleCtrl.posX(), vehicleCtrl.posZ());
-            npcSystem.setNpcHealthyAndBoardable(QStringLiteral("prof_sen"));
-            npcSystem.setNpcHealthyAndBoardable(QStringLiteral("babu_da"));
+            npcSystem.spawnNpc(QStringLiteral("prof_sen"), QStringLiteral("Prof. Sen"), QStringLiteral("Advisor"),
+                               vehicleCtrl.posX() + 3.5f, vehicleCtrl.posZ() + 2.0f, QColor(QStringLiteral("#38BDF8")), false, true);
+            npcSystem.spawnNpc(QStringLiteral("babu_da"), QStringLiteral("Babu-da"), QStringLiteral("Caretaker"),
+                               vehicleCtrl.posX() - 4.0f, vehicleCtrl.posZ() + 3.0f, QColor(QStringLiteral("#A855F7")), false, true);
             const bool b1 = npcSystem.commandBoardVehicle(QStringLiteral("mira"));
             const bool b2 = npcSystem.commandBoardVehicle(QStringLiteral("rohan"));
             const bool b3 = npcSystem.commandBoardVehicle(QStringLiteral("gopal"));
             const bool b4 = npcSystem.commandBoardVehicle(QStringLiteral("prof_sen"));
             const bool b5Rejected = !npcSystem.commandBoardVehicle(QStringLiteral("babu_da"));
-            for (int i = 0; i < 240; ++i) npcSystem.tick(0.016f);
+            for (int i = 0; i < 420; ++i) npcSystem.tick(0.016f);
             const int seated4 = npcSystem.passengerCount();
             const int alighted = npcSystem.alightAllPassengers(false);
             for (int i = 0; i < 120; ++i) npcSystem.tick(0.016f);
             const bool reboarded = npcSystem.commandBoardVehicle(QStringLiteral("mira")) &&
                                    npcSystem.commandBoardVehicle(QStringLiteral("rohan"));
-            for (int i = 0; i < 200; ++i) npcSystem.tick(0.016f);
+            for (int i = 0; i < 360; ++i) npcSystem.tick(0.016f);
             const bool testD = b1 && b2 && b3 && b4 && b5Rejected && (seated4 == 4) &&
                                (alighted == 4) && reboarded && (npcSystem.passengerCount() == 2);
             qInfo() << "[Test D: NPC Seats&Board] seated4=" << seated4 << "reject5th=" << b5Rejected
@@ -1550,47 +1566,58 @@ int main(int argc, char *argv[]) {
             const bool pathFound = navSystem.findPath(QVector3D(-138.0f, 0.0f, -174.0f),
                                                       QVector3D(-100.0f, 0.0f, -135.0f), pathA);
             float flyX = -583.0f, flyZ = -2398.0f;
+            float flyY = 0.0f;
             for (const auto &fc : loader.elevationSystem().flyoverChains()) {
-                if (!fc.bridgeEdges.empty()) {
-                    const auto &pts = loader.mapData().edges()[fc.bridgeEdges[fc.bridgeEdges.size() / 2]].points;
-                    if (!pts.isEmpty()) {
-                        flyX = static_cast<float>(pts[pts.size() / 2].x());
-                        flyZ = static_cast<float>(-pts[pts.size() / 2].y());
+                for (int be : fc.bridgeEdges) {
+                    const auto &pts = loader.mapData().edges()[be].points;
+                    if (pts.isEmpty()) continue;
+                    const float cx = static_cast<float>(pts[pts.size() / 2].x());
+                    const float cz = static_cast<float>(-pts[pts.size() / 2].y());
+                    int layerOut = 0;
+                    const float hy = navSystem.surfaceHeightAt(cx, cz, 6.5f, &layerOut);
+                    if (layerOut == 1 && hy > 2.0f) {
+                        flyX = cx; flyZ = cz; flyY = hy;
                         break;
                     }
                 }
+                if (flyY > 2.0f) break;
             }
-            const float flyY = navSystem.surfaceHeightAt(flyX, flyZ, 5.5f, nullptr);
-            const bool testE = pathFound && !pathA.empty() && (flyY > 2.0f) &&
+            const bool flyWalk = navSystem.isWorldWalkable(flyX, flyZ, 1);
+            const bool testE = pathFound && !pathA.empty() && (flyY > 2.0f) && flyWalk &&
                                navSystem.debugOverlayVisible() && (navSystem.debugVertexCount() > 0);
-            qInfo() << "[Test E: NavGrid&Flyover] wpts=" << pathA.size() << "flyY=" << flyY
+            qInfo() << "[Test E: NavGrid&Flyover] wpts=" << pathA.size() << "flyY=" << flyY << "flyWalk=" << flyWalk
                     << "dbgVerts=" << navSystem.debugVertexCount() << "PASS=" << testE;
             ok = ok && testE;
 
             // Test F: NPC Specialized Tasks (Mira TreatInjured 6s, Rohan HackPanel 8s, Gopal RepairCar, CarryStretcher)
             playerChar.beginExitCar();
-            for (int i = 0; i < 65; ++i) playerChar.tick(0.016f);
-            npcTaskSystem.relocateTaskNearPlayer(QStringLiteral("task_mira_treat"), 4.0f, 0.0f);
-            npcTaskSystem.relocateTaskNearPlayer(QStringLiteral("task_rohan_hack"), 6.0f, 3.0f);
-            npcTaskSystem.relocateTaskNearPlayer(QStringLiteral("task_gopal_repair"), 3.0f, -3.0f);
-            npcTaskSystem.relocateTaskNearPlayer(QStringLiteral("task_stretcher_extract"), 5.0f, -2.0f);
-            if (auto *ps = npcSystem.findNpc(QStringLiteral("prof_sen"))) {
-                ps->pos = QVector3D(playerChar.posX() + 4.5f, playerChar.posY(), playerChar.posZ());
+            for (int i = 0; i < 80; ++i) playerChar.tick(0.016f);
+            npcTaskSystem.relocateTaskNearPlayer(QStringLiteral("TASK_TREAT_PATIENT_1"), 4.0f, 0.0f);
+            npcTaskSystem.relocateTaskNearPlayer(QStringLiteral("TASK_HACK_PANEL_1"), 6.0f, 3.0f);
+            npcTaskSystem.relocateTaskNearPlayer(QStringLiteral("TASK_REPAIR_CAR_1"), 3.0f, -3.0f);
+            if (auto *pat = npcSystem.findNpc(QStringLiteral("patient_1"))) {
+                pat->pos = QVector3D(playerChar.posX() + 4.0f, playerChar.posY(), playerChar.posZ());
             }
-            const bool miraStarted = npcTaskSystem.assignTaskToNpc(QStringLiteral("task_mira_treat"), QStringLiteral("mira"));
-            const bool rohanStarted = npcTaskSystem.assignTaskToNpc(QStringLiteral("task_rohan_hack"), QStringLiteral("rohan"));
-            const bool gopalStarted = npcTaskSystem.assignTaskToNpc(QStringLiteral("task_gopal_repair"), QStringLiteral("gopal"));
-            const bool stretcherStarted = npcTaskSystem.assignTaskToNpc(QStringLiteral("task_stretcher_extract"));
-            for (int i = 0; i < 650; ++i) {
+            const bool miraStarted = npcTaskSystem.assignTaskToNpc(QStringLiteral("TASK_TREAT_PATIENT_1"), QStringLiteral("mira"));
+            const bool rohanStarted = npcTaskSystem.assignTaskToNpc(QStringLiteral("TASK_HACK_PANEL_1"), QStringLiteral("rohan"));
+            const bool gopalStarted = npcTaskSystem.assignTaskToNpc(QStringLiteral("TASK_REPAIR_CAR_1"), QStringLiteral("gopal"));
+            for (int i = 0; i < 720; ++i) {
                 playerChar.tick(0.016f);
                 npcSystem.tick(0.016f);
                 npcTaskSystem.tick(0.016f);
             }
-            const bool miraDone = (npcTaskSystem.getTaskState(QStringLiteral("task_mira_treat")) == NpcTaskSystem::TaskCompleted);
-            const bool rohanDone = (npcTaskSystem.getTaskState(QStringLiteral("task_rohan_hack")) == NpcTaskSystem::TaskCompleted);
-            const bool gopalDone = (npcTaskSystem.getTaskState(QStringLiteral("task_gopal_repair")) == NpcTaskSystem::TaskCompleted) &&
+            npcTaskSystem.relocateTaskNearPlayer(QStringLiteral("TASK_CARRY_STRETCHER_1"), 5.0f, -2.0f);
+            const bool stretcherStarted = npcTaskSystem.assignTaskToNpc(QStringLiteral("TASK_CARRY_STRETCHER_1"));
+            for (int i = 0; i < 550; ++i) {
+                playerChar.tick(0.016f);
+                npcSystem.tick(0.016f);
+                npcTaskSystem.tick(0.016f);
+            }
+            const bool miraDone = (npcTaskSystem.getTaskState(QStringLiteral("TASK_TREAT_PATIENT_1")) == NpcTaskSystem::TaskCompleted);
+            const bool rohanDone = (npcTaskSystem.getTaskState(QStringLiteral("TASK_HACK_PANEL_1")) == NpcTaskSystem::TaskCompleted);
+            const bool gopalDone = (npcTaskSystem.getTaskState(QStringLiteral("TASK_REPAIR_CAR_1")) == NpcTaskSystem::TaskCompleted) &&
                                    (vehicleCtrl.health() > 75.0f);
-            const bool stretcherDone = (npcTaskSystem.getTaskState(QStringLiteral("task_stretcher_extract")) == NpcTaskSystem::TaskCompleted);
+            const bool stretcherDone = (npcTaskSystem.getTaskState(QStringLiteral("TASK_CARRY_STRETCHER_1")) == NpcTaskSystem::TaskCompleted);
             const bool testF = miraStarted && rohanStarted && gopalStarted && stretcherStarted &&
                                miraDone && rohanDone && gopalDone && stretcherDone;
             qInfo() << "[Test F: NPC Tasks] mira=" << miraDone << "rohan=" << rohanDone
@@ -1652,6 +1679,263 @@ int main(int argc, char *argv[]) {
                 }
             }
             qInfo() << "=== [StoryPart1Suite] ALL PASSED=" << ok << " ===";
+            QCoreApplication::exit(ok ? 0 : 1);
+        });
+    }
+
+    if (app.arguments().contains("--test-story-part2")) {
+        QTimer::singleShot(900, [&]() {
+            qInfo() << "=== [StoryPart2Suite] Starting Revised Opening, Evacuation, Winch & M01 Verification ===";
+            bool ok = true;
+
+            // TEST A: First Call & Peaceful 08:12 AM Morning
+            gameManager.startNewGame(1, GameManager::Normal);
+            trafficSystem.tick(0.05f, vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), true);
+            for (int i = 0; i < 30; ++i) {
+                trafficSystem.tick(0.05f, vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), true);
+            }
+            invasionDirector.tick(0.05f, QVector3D(vehicleCtrl.posX(), 2.4f, vehicleCtrl.posZ()),
+                                  QVector3D(vehicleCtrl.posX(), 0.0f, vehicleCtrl.posZ()),
+                                  QVector3D(0, 0, -1), 60.0f);
+            const int initialPedCount = trafficSystem.pedestrianCount();
+            const int initialVehCount = trafficSystem.vehicleCount();
+            const bool testA = (gameManager.openingStage() == GameManager::StagePeacefulMorningCall1) &&
+                               gameManager.timeBadgeText().contains(QStringLiteral("08:12 AM")) &&
+                               !gameManager.attackStarted() &&
+                               !invasionDirector.active() &&
+                               (damageState.activeSiteCount() == 0) &&
+                               (trafficSystem.emergencyState() == TrafficSystem::EmergencyNormal) &&
+                               (initialVehCount > 0) && (initialPedCount > 0) &&
+                               (dialogueSystem.currentDialogueId() == QStringLiteral("DLG_PHASE_A_CALL1"));
+            qInfo() << "[Test A: 08:12 AM & 1st Call] stage=" << gameManager.openingStage()
+                    << "badge=" << gameManager.timeBadgeText()
+                    << "veh=" << initialVehCount << "ped=" << initialPedCount
+                    << "dlg=" << dialogueSystem.currentDialogueId() << "PASS=" << testA;
+            ok = ok && testA;
+
+            // Advance Phase A dialogue naturally via tick() -> should trigger Phase B Sky Fracture
+            for (int i = 0; i < 240 && gameManager.openingStage() == GameManager::StagePeacefulMorningCall1; ++i) {
+                gameManager.tick(0.06f);
+            }
+
+            // TEST B: Reused Sky Fracture Animation (IncidentPlayer)
+            const bool testB = (gameManager.openingStage() == GameManager::StageSkyFracture) &&
+                               (gameManager.state() == GameManager::StoryIntro) &&
+                               (incidentPlayer.mode() == IncidentPlayer::ModePlayingBaked ||
+                                incidentPlayer.mode() == IncidentPlayer::ModePlayingLive ||
+                                gameManager.introPhase() == GameManager::IntroBaking);
+            qInfo() << "[Test B: Reused Sky Fracture] stage=" << gameManager.openingStage()
+                    << "state=" << gameManager.state() << "incMode=" << incidentPlayer.mode()
+                    << "incDur=" << incidentPlayer.duration() << "PASS=" << testB;
+            ok = ok && testB;
+
+            // Complete Sky Fracture -> transitions to Phase C 2nd Call + Emergency State
+            incidentPlayer.stop();
+            gameManager.onSkyFractureFinished();
+
+            // TEST C: Second Call (Ranikuthi), Static Interference & Cellular Network Unavailable
+            const bool startedCall2 = (gameManager.openingStage() == GameManager::StageEmergencyCall2) &&
+                                      gameManager.attackStarted() &&
+                                      (dialogueSystem.currentDialogueId() == QStringLiteral("DLG_PHASE_C_CALL2"));
+            for (int i = 0; i < 260 && gameManager.openingStage() == GameManager::StageEmergencyCall2; ++i) {
+                gameManager.tick(0.06f);
+            }
+            const bool testC = startedCall2 &&
+                               gameManager.cellNetworkUnavailable() &&
+                               gameManager.phoneCallsDisabled() &&
+                               !gameManager.phoneCallActive() &&
+                               (gameManager.openingStage() == GameManager::StageM01Active) &&
+                               (missionSystem.missionId() == QStringLiteral("M01_RESCUE_SEN"));
+            qInfo() << "[Test C: 2nd Call & Cell Outage] call2=" << startedCall2
+                    << "cellDown=" << gameManager.cellNetworkUnavailable()
+                    << "mission=" << missionSystem.missionId() << "PASS=" << testC;
+            ok = ok && testC;
+
+            // TEST D & E: City-Wide Evacuation (Pedestrians Shelter, Traffic Brakes/Stops, No Normal Spawns)
+            for (int i = 0; i < 160; ++i) {
+                trafficSystem.tick(0.05f, vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), true);
+            }
+            const bool testD = (trafficSystem.emergencyState() == TrafficSystem::CityUnderAttack) &&
+                               (trafficSystem.shelteredPedestrians() > 0) &&
+                               (trafficSystem.pedestrianCount() < initialPedCount);
+            const bool testE = (trafficSystem.activeMovingVehicles() == 0) &&
+                               (trafficSystem.stoppedEmergencyVehicles() > 0);
+            qInfo() << "[Test D: Ped Evacuation] initPeds=" << initialPedCount
+                    << "nowPeds=" << trafficSystem.pedestrianCount()
+                    << "sheltered=" << trafficSystem.shelteredPedestrians() << "PASS=" << testD;
+            qInfo() << "[Test E: Traffic Evacuation] movingVeh=" << trafficSystem.activeMovingVehicles()
+                    << "stoppedEmerg=" << trafficSystem.stoppedEmergencyVehicles() << "PASS=" << testE;
+            ok = ok && testD && testE;
+
+            // TEST F: Road Obstructions + Physical Blocking + Detour Graph Connectivity
+            const int initBlkObs = roadObstacles.activeBlockingCount();
+            const int initBlkEdges = roadObstacles.blockedEdgeCount();
+            const float routedWithObs = missionSystem.routedDistM();
+            // Drive car right into Fallen Tree at Bijoygarh (-655.5, 476.1) to verify collision stops it
+            vehicleCtrl.teleportToPose(-658.2f, 0.0f, 466.0f, 159.7f);
+            vehicleCtrl.setThrottleInput(true);
+            for (int i = 0; i < 80; ++i) {
+                vehicleCtrl.update(0.016f, false);
+                roadObstacles.tick(0.016f, vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(),
+                                   vehicleCtrl.yawDeg(), vehicleCtrl.speedKmh(), true);
+            }
+            vehicleCtrl.resetInputs();
+            const float distFromTreeAfterHit = std::hypot(vehicleCtrl.posX() - (-655.5f), vehicleCtrl.posZ() - 476.1f);
+            const bool blockedPhysically = (distFromTreeAfterHit > 1.5f) && (vehicleCtrl.posZ() < 476.1f);
+            const bool testF = (initBlkObs >= 5) && (initBlkEdges >= 6) && (routedWithObs > 1500.0f) && blockedPhysically;
+            qInfo() << "[Test F: Road Obstacles] active=" << initBlkObs << "edges=" << initBlkEdges
+                    << "routedM=" << routedWithObs << "distFromTree=" << distFromTreeAfterHit << "PASS=" << testF;
+            ok = ok && testF;
+
+            // TEST G: In-Car Winch Clearing Without Exiting Car
+            vehicleCtrl.teleportToPose(-658.0f, 0.0f, 468.5f, 159.7f);
+            roadObstacles.tick(0.016f, vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(),
+                               vehicleCtrl.yawDeg(), 0.0f, true);
+            const bool nearTreeReady = roadObstacles.hasNearbyClearable() && !playerChar.onFoot() &&
+                                       roadObstacles.promptText().contains(QStringLiteral("HOLD E"));
+            roadObstacles.setClearingHeld(true);
+            bool sawWinchCable = false;
+            for (int i = 0; i < 240; ++i) {
+                roadObstacles.tick(0.016f, vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(),
+                                   vehicleCtrl.yawDeg(), 0.0f, true);
+                if (roadObstacles.winchActive() && roadObstacles.winchLengthM() > 1.0f) {
+                    sawWinchCable = true;
+                }
+                if (roadObstacles.clearedCount() >= 1) break;
+            }
+            roadObstacles.setClearingHeld(false);
+            const bool testG = nearTreeReady && sawWinchCable && !playerChar.onFoot() &&
+                               (roadObstacles.clearedCount() == 1) &&
+                               (roadObstacles.blockedEdgeCount() < initBlkEdges);
+            qInfo() << "[Test G: In-Car Winch Clear] ready=" << nearTreeReady << "winch=" << sawWinchCable
+                    << "stillInCar=" << !playerChar.onFoot() << "cleared=" << roadObstacles.clearedCount()
+                    << "edgesNow=" << roadObstacles.blockedEdgeCount() << "PASS=" << testG;
+            ok = ok && testG;
+
+            // TEST H: Rescue Timer Expiry Failure & Checkpoint Retry
+            const float normalTimer = missionSystem.scaledTimeLimitSec();
+            missionSystem.setDifficulty(0); // Easy
+            gameManager.beginM01RescueMission();
+            const float easyTimer = missionSystem.scaledTimeLimitSec();
+            missionSystem.setDifficulty(2); // Hard
+            gameManager.beginM01RescueMission();
+            const float hardTimer = missionSystem.scaledTimeLimitSec();
+            missionSystem.setDifficulty(1); // Back to Normal
+            gameManager.beginM01RescueMission();
+            // Drain timer past limit to test failure + checkpoint restart
+            for (int i = 0; i < 62; ++i) {
+                missionSystem.update(vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), 0.0f, 5.0f);
+                if (gameManager.state() == GameManager::GameOver) break;
+            }
+            const bool expiredFailed = (gameManager.state() == GameManager::GameOver);
+            gameManager.restartFromCheckpoint();
+            const bool retryRestored = (gameManager.state() == GameManager::Playing) &&
+                                       (missionSystem.timeRemainingSec() > 250.0f) &&
+                                       (roadObstacles.clearedCount() == 0);
+            const bool testH = (easyTimer > normalTimer) && (normalTimer > hardTimer) &&
+                               expiredFailed && retryRestored;
+            qInfo() << "[Test H: Timer&Retry] easy=" << easyTimer << "norm=" << normalTimer << "hard=" << hardTimer
+                    << "expired=" << expiredFailed << "restored=" << retryRestored << "PASS=" << testH;
+            ok = ok && testH;
+
+            // TEST I: Drive/Arrive at Ranikuthi -> Contact Prof. Sen [E] -> Board Seat -> Step 3 Active
+            vehicleCtrl.teleportToPose(-1917.6f, 0.0f, 1635.1f, -62.6f);
+            for (int i = 0; i < 40; ++i) {
+                missionSystem.update(vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), 0.0f, 0.05f);
+            }
+            const bool step2Interact = (missionSystem.currentStepId() == QStringLiteral("M01_S2")) &&
+                                       (missionSystem.currentStepType() == QStringLiteral("interact_npc"));
+            npcTaskSystem.tick(0.05f);
+            const bool promptContact = npcTaskSystem.contextPrompt().contains(QStringLiteral("PROFESSOR SEN"));
+            const bool contacted = npcTaskSystem.handlePrimaryInteract();
+            for (int i = 0; i < 220; ++i) {
+                npcSystem.tick(0.016f);
+                npcTaskSystem.tick(0.016f);
+            }
+            const auto *senEnt = npcSystem.findNpc(QStringLiteral("prof_sen"));
+            const bool testI = step2Interact && promptContact && contacted &&
+                               senEnt && (senEnt->state == NpcSystem::Seated) &&
+                               (npcSystem.passengerCount() == 1) &&
+                               (missionSystem.currentStepId() == QStringLiteral("M01_S3"));
+            qInfo() << "[Test I: Ranikuthi Contact&Board] s2=" << step2Interact << "prompt=" << promptContact
+                    << "boarded=" << (senEnt ? senEnt->state : -1) << "pax=" << npcSystem.passengerCount()
+                    << "step=" << missionSystem.currentStepId() << "PASS=" << testI;
+            ok = ok && testI;
+
+            // TEST J: Prajukti Bhavan Signal Processing Lab Arrival & Scope Stop
+            vehicleCtrl.teleportToPose(26.0f, 0.0f, -48.0f, 82.0f);
+            for (int i = 0; i < 50; ++i) {
+                missionSystem.update(vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), 0.0f, 0.05f);
+                gameManager.tick(0.05f);
+                npcSystem.tick(0.05f);
+            }
+            const bool arrivedLab = (gameManager.openingStage() == GameManager::StageM01LabArrival) &&
+                                    gameManager.showLabBenchReadout() &&
+                                    (dialogueSystem.currentDialogueId() == QStringLiteral("DLG_M01_LAB_ARRIVAL"));
+            for (int i = 0; i < 320 && gameManager.openingStage() == GameManager::StageM01LabArrival; ++i) {
+                gameManager.tick(0.05f);
+                npcSystem.tick(0.05f);
+            }
+            const bool completedStop = (gameManager.openingStage() == GameManager::StageM01Complete) &&
+                                       (missionSystem.missionCount() == 1);
+            const bool testJ = arrivedLab && completedStop;
+            qInfo() << "[Test J: Prajukti Lab & Stop] arrived=" << arrivedLab
+                    << "complete=" << (gameManager.openingStage() == GameManager::StageM01Complete)
+                    << "missions=" << missionSystem.missionCount() << "PASS=" << testJ;
+            ok = ok && testJ;
+
+            // TEST K: Mode Preservation (ExploreMap) & Performance Budget (< 4 ms CPU tick)
+            gameManager.startExploreMap(QStringLiteral("ju_gate"));
+            const bool exploreClean = (gameManager.state() == GameManager::ExploreMap) &&
+                                      (trafficSystem.emergencyState() == TrafficSystem::EmergencyNormal) &&
+                                      (gameManager.openingStage() == GameManager::StageNone);
+            QElapsedTimer perf;
+            perf.start();
+            for (int f = 0; f < 240; ++f) {
+                vehicleCtrl.update(0.016f, false);
+                trafficSystem.tick(0.016f, vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), true);
+                roadObstacles.tick(0.016f, vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), vehicleCtrl.yawDeg(), vehicleCtrl.speedKmh(), true);
+                missionSystem.update(vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), vehicleCtrl.speedKmh(), 0.016f);
+                invasionDirector.tick(0.016f, QVector3D(vehicleCtrl.posX(), 3.0f, vehicleCtrl.posZ()),
+                                      QVector3D(vehicleCtrl.posX(), 0.0f, vehicleCtrl.posZ()), QVector3D(0, 0, -1), 60.0f);
+            }
+            const double avgTickMs = static_cast<double>(perf.nsecsElapsed()) / (240.0 * 1.0e6);
+            const bool testK = exploreClean && (avgTickMs < 4.0);
+            qInfo() << "[Test K: Explore&Perf] exploreClean=" << exploreClean
+                    << "avgTickMs=" << QString::number(avgTickMs, 'f', 3) << "ms PASS=" << testK;
+            ok = ok && testK;
+
+            // Re-enter live M01 scene looking at Bijoygarh Fallen Tree + Active Winch Cable for Visual Screenshot!
+            gameManager.startNewGame(1, GameManager::Normal);
+            gameManager.skipPhoneCallAndAdvance();
+            incidentPlayer.stop();
+            gameManager.onSkyFractureFinished();
+            gameManager.skipPhoneCallAndAdvance();
+            vehicleCtrl.teleportToPose(-658.0f, 0.0f, 468.5f, 159.7f);
+            roadObstacles.tick(0.016f, vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), vehicleCtrl.yawDeg(), 0.0f, true);
+            roadObstacles.setClearingHeld(true);
+            for (int f = 0; f < 55; ++f) {
+                roadObstacles.tick(0.016f, vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), vehicleCtrl.yawDeg(), 0.0f, true);
+                vehicleCtrl.update(0.016f, false);
+                trafficSystem.tick(0.016f, vehicleCtrl.posX(), vehicleCtrl.posY(), vehicleCtrl.posZ(), true);
+            }
+
+            QList<QObject*> roots = engine.rootObjects();
+            if (!roots.isEmpty()) {
+                if (QQuickWindow *win = qobject_cast<QQuickWindow*>(roots.first())) {
+                    QTimer::singleShot(1400, [&gameManager, &roadObstacles, win, ok]() {
+                        QImage img = win->grabWindow();
+                        img.save("story_part2_verification.png");
+                        qInfo() << "[Test Visual] saved story_part2_verification.png size=" << img.size();
+                        roadObstacles.setClearingHeld(false);
+                        gameManager.returnToMainMenu();
+                        qInfo() << "=== [StoryPart2Suite] ALL PASSED=" << ok << " ===";
+                        QCoreApplication::exit(ok ? 0 : 1);
+                    });
+                    return;
+                }
+            }
+            qInfo() << "=== [StoryPart2Suite] ALL PASSED=" << ok << " ===";
             QCoreApplication::exit(ok ? 0 : 1);
         });
     }

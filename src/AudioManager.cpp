@@ -361,7 +361,9 @@ void AudioManager::playCue(const QString &cueName, float volumeScale) {
     if (cueName.isEmpty()) return;
 
     QString mappedSound = cueName;
-    if (cueName == QLatin1String("slide_dawn") || cueName == QLatin1String("slide_campus") || cueName == QLatin1String("station_ambience")) {
+    if (cueName == QLatin1String("slide_dawn") || cueName == QLatin1String("slide_campus") ||
+        cueName == QLatin1String("station_ambience") || cueName == QLatin1String("ambient_morning_static") ||
+        cueName == QLatin1String("crowd_murmur_hit")) {
         playAmbience(QStringLiteral("ambient_city"));
         return;
     } else if (cueName == QLatin1String("sky_omen") || cueName == QLatin1String("distant_hum") || cueName == QLatin1String("incident_lead")) {
@@ -384,6 +386,14 @@ void AudioManager::playCue(const QString &cueName, float volumeScale) {
     } else if (cueName == QLatin1String("title_hit")) {
         mappedSound = QStringLiteral("race_finish");
     } else if (cueName == QLatin1String("pod_fall")) {
+        mappedSound = QStringLiteral("shockwave");
+    } else if (cueName == QLatin1String("radio_beep_quiet")) {
+        mappedSound = QStringLiteral("phone_ring");
+    } else if (cueName == QLatin1String("engine_idle_rev")) {
+        mappedSound = QStringLiteral("engine_idle");
+    } else if (cueName == QLatin1String("siren_swell")) {
+        mappedSound = QStringLiteral("sfx_siren");
+    } else if (cueName == QLatin1String("sky_tear_boom")) {
         mappedSound = QStringLiteral("shockwave");
     }
 

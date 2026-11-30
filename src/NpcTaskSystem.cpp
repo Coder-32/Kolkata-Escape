@@ -173,6 +173,35 @@ void NpcTaskSystem::relocateTaskNearPlayer(const QString &taskId, float offsetFw
     emit tasksChanged();
 }
 
+void NpcTaskSystem::relocateTaskWorld(const QString &taskId, float worldX, float worldY, float worldZ) {
+    TaskDef *t = findTask(taskId);
+    if (!t) return;
+    t->worldPos = QVector3D(worldX, worldY, worldZ);
+    if (t->blocksNav && !t->propClearedOrOpen && m_nav) {
+        m_nav->setDynamicObstacle(t->id, worldX, worldZ, 1.85f, (worldY >= 2.2f ? 1 : 0), true);
+    }
+    rebuildPropModels();
+    emit tasksChanged();
+}
+
+void NpcTaskSystem::setSignalDownloadHeld(bool held) {
+    if (m_signalDownloadHeld == held) return;
+    m_signalDownloadHeld = held;
+    if (held && m_nearSignalConsole && !m_signalRecordingRecovered) {
+        if (auto *t = findTask(QStringLiteral("TASK_M02_DOWNLOAD_SIGNAL"))) {
+            if (t->state == TaskAvailable && preconditionsMet(*t)) {
+                t->state = TaskInProgress;
+                m_activeTaskTitle = t->title;
+                if (m_player) {
+                    m_player->triggerInteractAnim(t->worldPos.x(), t->worldPos.z(), t->durationSec);
+                }
+                emit tasksChanged();
+            }
+        }
+    }
+    emit uiChanged();
+}
+
 void NpcTaskSystem::resetAllTasks() {
     for (TaskDef &t : m_tasks) {
         t.state = TaskAvailable;
@@ -182,9 +211,15 @@ void NpcTaskSystem::resetAllTasks() {
         t.assignedNpc1.clear();
         t.assignedNpc2.clear();
     }
+    m_signalDownloadHeld = false;
+    m_nearSignalConsole = false;
+    m_signalRecordingRecovered = false;
+    m_signalDownloadProgress = 0.0f;
     resolveAllTaskPositions();
     rebuildPropModels();
     emit tasksChanged();
+    emit progressChanged();
+    emit uiChanged();
 }
 
 bool NpcTaskSystem::activateTaskByPlayer(const QString &taskId) {
@@ -304,6 +339,15 @@ void NpcTaskSystem::completeTask(TaskDef &t) {
     t.elapsedSec = t.durationSec;
     t.propClearedOrOpen = true;
     t.visualOffsetM = 1.0f;
+
+    if (t.id == QLatin1String("TASK_M02_DOWNLOAD_SIGNAL")) {
+        m_signalRecordingRecovered = true;
+        m_signalDownloadProgress = 1.0f;
+        m_signalDownloadHeld = false;
+    }
+    if (t.id == QLatin1String("TASK_M02_TREAT_INJURED") && m_npcs && !t.targetNpcId.isEmpty()) {
+        m_npcs->setNpcHealthyAndBoardable(t.targetNpcId);
+    }
 
     if (t.blocksNav && m_nav) {
         m_nav->setDynamicObstacle(t.id, t.worldPos.x(), t.worldPos.z(), 1.85f, 0, false);
@@ -474,14 +518,33 @@ void NpcTaskSystem::updateContextPrompt() {
             nextAction = QStringLiteral("enter_car");
         }
         for (const TaskDef &t : m_tasks) {
-            if (t.state != TaskAvailable || !preconditionsMet(t)) continue;
+            // Keep legacy task definitions available to the built-in regression
+            // harness, but only surface the active compact-campaign station tasks.
+            if (!t.id.startsWith(QLatin1String("TASK_M02_"))) continue;
+            if ((t.state != TaskAvailable && !(t.id == QLatin1String("TASK_M02_DOWNLOAD_SIGNAL") && t.state == TaskInProgress)) ||
+                !preconditionsMet(t)) continue;
+            if (t.id == QLatin1String("TASK_M02_DOWNLOAD_SIGNAL") && m_signalRecordingRecovered) continue;
             const float d = std::hypot(m_player->posX() - t.worldPos.x(),
                                        m_player->posZ() - t.worldPos.z());
-            if (d <= 2.9f && d < bestDist) {
+            if (d <= 3.6f && d < bestDist) {
                 bestDist = d;
-                nextPrompt = QStringLiteral("E: ") + (t.interactPrompt.isEmpty() ? t.title : t.interactPrompt);
+                if (t.id == QLatin1String("TASK_M02_DOWNLOAD_SIGNAL")) {
+                    const float rem = std::max(0.1f, t.durationSec - t.elapsedSec);
+                    nextPrompt = QStringLiteral("HOLD E: DOWNLOAD SIGNAL RECORDING (%1s)").arg(QString::number(rem, 'f', 1));
+                } else {
+                    nextPrompt = QStringLiteral("E: ") + (t.interactPrompt.isEmpty() ? t.title : t.interactPrompt);
+                }
                 nextAction = QStringLiteral("task:") + t.id;
             }
+        }
+        const auto *dlTask = findTask(QStringLiteral("TASK_M02_DOWNLOAD_SIGNAL"));
+        const bool nextNearSig = dlTask && !m_signalRecordingRecovered && preconditionsMet(*dlTask) &&
+                                 (dlTask->state != TaskCompleted) &&
+                                 (std::hypot(m_player->posX() - dlTask->worldPos.x(),
+                                             m_player->posZ() - dlTask->worldPos.z()) <= 3.8f);
+        if (nextNearSig != m_nearSignalConsole) {
+            m_nearSignalConsole = nextNearSig;
+            emit uiChanged();
         }
         if (m_npcs && m_npcs->availableSeats() > 0) {
             for (const auto &n : m_npcs->entities()) {
@@ -551,10 +614,21 @@ void NpcTaskSystem::tick(float dt) {
                 emit tasksChanged();
             }
         } else if (t.state == TaskInProgress) {
+            if (t.id == QLatin1String("TASK_M02_DOWNLOAD_SIGNAL") && !t.assignedNpc1.isEmpty()) {
+                // Standard fallback
+            }
+            if (t.id == QLatin1String("TASK_M02_DOWNLOAD_SIGNAL") && !m_signalDownloadHeld && m_nearSignalConsole) {
+                // Held pause: keep progress steady when player momentarily stops holding E
+                emit progressChanged();
+                continue;
+            }
             t.elapsedSec += cdt;
             const float p = std::clamp(t.elapsedSec / std::max(0.2f, t.durationSec), 0.0f, 1.0f);
             m_activeTaskTitle = t.title;
             m_activeTaskProgress = p;
+            if (t.id == QLatin1String("TASK_M02_DOWNLOAD_SIGNAL")) {
+                m_signalDownloadProgress = p;
+            }
 
             if (m_npcs && !t.assignedNpc1.isEmpty()) {
                 if (auto *n1 = m_npcs->findNpc(t.assignedNpc1)) {
@@ -612,6 +686,8 @@ void NpcTaskSystem::rebuildPropModels() {
     m_debugMarkerList.clear();
 
     for (const TaskDef &t : m_tasks) {
+        // Legacy errands remain test fixtures; do not advertise them in normal play.
+        if (!t.id.startsWith(QLatin1String("TASK_M02_"))) continue;
         QVariantMap m;
         m[QStringLiteral("id")] = t.id;
         m[QStringLiteral("type")] = t.typeStr;
@@ -634,11 +710,14 @@ QJsonObject NpcTaskSystem::toJson() const {
         if (t.state == TaskCompleted) doneArr.append(t.id);
     }
     obj[QStringLiteral("completedTasks")] = doneArr;
+    obj[QStringLiteral("signalRecordingRecovered")] = m_signalRecordingRecovered;
     return obj;
 }
 
 void NpcTaskSystem::fromJson(const QJsonObject &obj) {
     resetAllTasks();
+    m_signalRecordingRecovered = obj.value(QStringLiteral("signalRecordingRecovered")).toBool(false);
+    m_signalDownloadProgress = m_signalRecordingRecovered ? 1.0f : 0.0f;
     const QJsonArray arr = obj.value(QStringLiteral("completedTasks")).toArray();
     for (const QJsonValue &v : arr) {
         if (TaskDef *t = findTask(v.toString())) {

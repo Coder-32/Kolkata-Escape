@@ -144,6 +144,9 @@ set_source_files_properties(qml/vfx_soft_particle.frag PROPERTIES
 set_source_files_properties(qml/vfx_veil.frag PROPERTIES
     QT_RESOURCE_ALIAS vfx_veil.frag
 )
+set_source_files_properties(assets/story_final/finale_arena_backdrop.png PROPERTIES
+    QT_RESOURCE_ALIAS assets/story_final/finale_arena_backdrop.png
+)
 
 qt_add_qml_module(KolkataEscape
     URI KolkataEscape
@@ -156,7 +159,9 @@ qt_add_qml_module(KolkataEscape
         qml/MenuScreens.qml
         qml/HumanoidModel.qml
         qml/OnFootNpcOverlay.qml
+        qml/AnchorSpire.qml
     RESOURCES
+        assets/story_final/finale_arena_backdrop.png
         qml/ground.frag
         qml/facade.frag
         qml/shopfront.frag
@@ -186,6 +191,12 @@ target_link_libraries(KolkataEscape PRIVATE
 set_target_properties(KolkataEscape PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
+
+# This is a Qt GUI game. Use the Windows GUI subsystem so a console window
+# does not cover the menu when the executable is launched outside Qt Creator.
+if(WIN32)
+    set_target_properties(KolkataEscape PROPERTIES WIN32_EXECUTABLE TRUE)
+endif()
 
 add_custom_command(TARGET KolkataEscape POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory

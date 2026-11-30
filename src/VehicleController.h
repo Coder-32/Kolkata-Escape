@@ -203,6 +203,9 @@ public:
     Q_INVOKABLE bool isEmpDisabled() const { return m_empDisableTimer > 0.0f; }
     Q_INVOKABLE void setCrackLevel(float level);
     Q_INVOKABLE void repairVehicle();
+    // Story-mode field repair. This restores existing vehicle health rather
+    // than introducing a separate HP pool.
+    Q_INVOKABLE float repairByPercent(float percentage);
     Q_INVOKABLE void teleportToPose(float x, float y, float z, float yawDeg);
     Q_INVOKABLE void setHealthAndZones(float health, float frontDmg, float rearDmg, float leftDmg, float rightDmg);
     Q_INVOKABLE void applyEasyRegen(float dt);

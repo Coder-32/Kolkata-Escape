@@ -28,6 +28,10 @@ class NpcTaskSystem : public QObject {
     Q_PROPERTY(QVariantList worldTaskProps READ worldTaskProps NOTIFY tasksChanged)
     Q_PROPERTY(QVariantList debugTaskMarkers READ debugTaskMarkers NOTIFY tasksChanged)
     Q_PROPERTY(int completedTaskCount READ completedTaskCount NOTIFY tasksChanged)
+    Q_PROPERTY(bool holdDownloadPromptVisible READ holdDownloadPromptVisible NOTIFY uiChanged)
+    Q_PROPERTY(bool signalRecordingRecovered READ signalRecordingRecovered NOTIFY tasksChanged)
+    Q_PROPERTY(float signalDownloadProgress READ signalDownloadProgress NOTIFY progressChanged)
+    Q_PROPERTY(bool nearSignalConsole READ nearSignalConsole NOTIFY uiChanged)
 
 public:
     enum TaskType {
@@ -108,7 +112,14 @@ public:
     Q_INVOKABLE bool assignTaskToNpc(const QString &taskId, const QString &npcId = QString());
     Q_INVOKABLE int getTaskState(const QString &taskId) const;
     Q_INVOKABLE void relocateTaskNearPlayer(const QString &taskId, float offsetFwdM = 5.0f, float offsetRgtM = 0.0f);
+    Q_INVOKABLE void relocateTaskWorld(const QString &taskId, float worldX, float worldY, float worldZ);
+    Q_INVOKABLE void setSignalDownloadHeld(bool held);
     Q_INVOKABLE void resetAllTasks();
+
+    bool holdDownloadPromptVisible() const { return m_nearSignalConsole && !m_signalRecordingRecovered; }
+    bool signalRecordingRecovered() const { return m_signalRecordingRecovered; }
+    float signalDownloadProgress() const { return m_signalDownloadProgress; }
+    bool nearSignalConsole() const { return m_nearSignalConsole; }
 
     Q_INVOKABLE void tick(float dt);
 
@@ -152,4 +163,8 @@ private:
 
     QVariantList m_worldTaskPropList;
     QVariantList m_debugMarkerList;
+    bool m_signalDownloadHeld = false;
+    bool m_nearSignalConsole = false;
+    bool m_signalRecordingRecovered = false;
+    float m_signalDownloadProgress = 0.0f;
 };

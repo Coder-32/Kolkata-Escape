@@ -62,6 +62,16 @@ int NpcSystem::passengerCount() const {
     return c;
 }
 
+int NpcSystem::safeAssemblyCount() const {
+    int c = 0;
+    for (const auto &n : m_npcs) {
+        if (n.alive && n.id.startsWith(QLatin1String("st_")) && n.state == Safe) {
+            c++;
+        }
+    }
+    return c;
+}
+
 NpcSystem::NpcEntity *NpcSystem::findNpc(const QString &id) {
     for (auto &n : m_npcs) {
         if (n.id == id) return &n;
@@ -137,6 +147,10 @@ bool NpcSystem::setState(const QString &id, int newStateInt) {
     if (!n || !n->alive) return false;
     const NpcState next = static_cast<NpcState>(std::clamp(newStateInt, 0, 7));
     if (n->state == next) return false;
+    if (next == Safe && !n->countedForRescue) {
+        n->countedForRescue = true;
+        ++m_rescuedCount;
+    }
     if (next != Seated && next != Boarding && next != WalkingToCar && next != Alighting) {
         n->seatIndex = -1;
     }
@@ -144,6 +158,19 @@ bool NpcSystem::setState(const QString &id, int newStateInt) {
     syncModelsAndMission();
     emit npcsChanged();
     return true;
+}
+
+void NpcSystem::setTaskActivity(const QString &id, const QString &label) {
+    NpcEntity *n = findNpc(id);
+    if (!n || !n->alive || n->state == Safe) return;
+    n->taskLabel = label;
+    n->showTaskBar = false;
+    n->taskProgress01 = 0.0f;
+    n->hasNavDest = false;
+    n->speedMs = 0.0f;
+    n->state = DoingTask;
+    syncModelsAndMission();
+    emit npcsChanged();
 }
 
 int NpcSystem::allocateFreeSeat() const {
@@ -259,7 +286,10 @@ void NpcSystem::setNpcHealthyAndBoardable(const QString &id) {
     n->eligibleForBoarding = true;
     n->health = 100.0f;
     n->animState = 0;
-    if (n->state == Waiting) m_rescuedCount++;
+    if (n->state == Waiting && !n->countedForRescue) {
+        n->countedForRescue = true;
+        ++m_rescuedCount;
+    }
     syncModelsAndMission();
     emit npcsChanged();
 }
@@ -511,7 +541,10 @@ void NpcSystem::tick(float dt) {
                 const bool goSafe = (n.assignedTaskId == QLatin1String("__SAFE_AFTER_ALIGHT__"));
                 n.assignedTaskId.clear();
                 n.state = goSafe ? Safe : Waiting;
-                if (goSafe) m_rescuedCount++;
+                if (goSafe && !n.countedForRescue) {
+                    n.countedForRescue = true;
+                    ++m_rescuedCount;
+                }
                 stateChangedAny = true;
                 emit passengerAlighted(n.id);
             }
@@ -630,11 +663,20 @@ QJsonObject NpcSystem::toJson() const {
     for (const auto &n : m_npcs) {
         QJsonObject e;
         e[QStringLiteral("id")] = n.id;
+        e[QStringLiteral("name")] = n.name;
+        e[QStringLiteral("role")] = n.role;
+        e[QStringLiteral("shirtColor")] = n.shirtColor.name();
+        e[QStringLiteral("pantsColor")] = n.pantsColor.name();
+        e[QStringLiteral("hairColor")] = n.hairColor.name();
+        e[QStringLiteral("badgeColor")] = n.badgeColor.name();
         e[QStringLiteral("health")] = static_cast<double>(n.health);
+        e[QStringLiteral("alive")] = n.alive;
+        e[QStringLiteral("visible")] = n.visible;
         e[QStringLiteral("state")] = static_cast<int>(n.state);
         e[QStringLiteral("seatIndex")] = n.seatIndex;
         e[QStringLiteral("isInjured")] = n.isInjured;
         e[QStringLiteral("eligible")] = n.eligibleForBoarding;
+        e[QStringLiteral("countedForRescue")] = n.countedForRescue;
         e[QStringLiteral("x")] = static_cast<double>(n.pos.x());
         e[QStringLiteral("y")] = static_cast<double>(n.pos.y());
         e[QStringLiteral("z")] = static_cast<double>(n.pos.z());
@@ -649,14 +691,32 @@ void NpcSystem::fromJson(const QJsonObject &obj) {
     const QJsonArray arr = obj.value(QStringLiteral("entities")).toArray();
     for (const QJsonValue &v : arr) {
         const QJsonObject e = v.toObject();
-        NpcEntity *n = findNpc(e.value(QStringLiteral("id")).toString());
+        const QString nid = e.value(QStringLiteral("id")).toString();
+        NpcEntity *n = findNpc(nid);
+        if (!n && !nid.isEmpty()) {
+            const float nx = static_cast<float>(e.value(QStringLiteral("x")).toDouble(0.0));
+            const float nz = static_cast<float>(e.value(QStringLiteral("z")).toDouble(0.0));
+            spawnNpc(nid,
+                     e.value(QStringLiteral("name")).toString(nid),
+                     e.value(QStringLiteral("role")).toString(QStringLiteral("Passenger")),
+                     nx, nz,
+                     QColor(e.value(QStringLiteral("shirtColor")).toString(QStringLiteral("#3B82F6"))),
+                     e.value(QStringLiteral("isInjured")).toBool(false),
+                     e.value(QStringLiteral("eligible")).toBool(true));
+            n = findNpc(nid);
+        }
         if (!n) continue;
+        if (e.contains(QStringLiteral("pantsColor"))) n->pantsColor = QColor(e.value(QStringLiteral("pantsColor")).toString());
+        if (e.contains(QStringLiteral("hairColor"))) n->hairColor = QColor(e.value(QStringLiteral("hairColor")).toString());
+        if (e.contains(QStringLiteral("badgeColor"))) n->badgeColor = QColor(e.value(QStringLiteral("badgeColor")).toString());
         n->health = static_cast<float>(e.value(QStringLiteral("health")).toDouble(100.0));
-        n->alive = (n->health > 0.0f);
+        n->alive = e.value(QStringLiteral("alive")).toBool(n->health > 0.0f);
         n->state = static_cast<NpcState>(std::clamp(e.value(QStringLiteral("state")).toInt(0), 0, 7));
+        n->visible = e.value(QStringLiteral("visible")).toBool(n->state != Seated);
         n->seatIndex = e.value(QStringLiteral("seatIndex")).toInt(-1);
         n->isInjured = e.value(QStringLiteral("isInjured")).toBool(false);
         n->eligibleForBoarding = e.value(QStringLiteral("eligible")).toBool(true);
+        n->countedForRescue = e.value(QStringLiteral("countedForRescue")).toBool(n->state == Safe);
         n->pos = QVector3D(static_cast<float>(e.value(QStringLiteral("x")).toDouble(n->pos.x())),
                            static_cast<float>(e.value(QStringLiteral("y")).toDouble(n->pos.y())),
                            static_cast<float>(e.value(QStringLiteral("z")).toDouble(n->pos.z())));

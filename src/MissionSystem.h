@@ -224,6 +224,7 @@ public:
     Q_INVOKABLE void printMissionStateAndRuleCheck() const;
     Q_INVOKABLE void restartCampaign();
     Q_INVOKABLE bool activateMissionById(const QString &id, bool buildRouteFromStart = true);
+    Q_INVOKABLE bool restoreCurrentStep(const QString &stepId);
     Q_INVOKABLE void setDifficulty(int difficulty);
     Q_INVOKABLE void setPassengersCount(int count);
     Q_INVOKABLE QVariantList minimapMarkers() const;

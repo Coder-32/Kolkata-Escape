@@ -577,12 +577,12 @@ void PlayerCharacter::updateCamera(float dt) {
     const float rgtX = std::cos(yawRad);
     const float rgtZ = -std::sin(yawRad);
 
-    const float pivotX = m_x + rgtX * 0.44f;
-    const float pivotY = m_y + 1.54f;
-    const float pivotZ = m_z + rgtZ * 0.44f;
+    const float pivotX = m_x + rgtX * 0.58f;
+    const float pivotY = m_y + 1.62f;
+    const float pivotZ = m_z + rgtZ * 0.58f;
 
-    float desiredDist = 2.85f;
-    if (m_sprinting) desiredDist = 3.15f;
+    float desiredDist = 4.0f;
+    if (m_sprinting) desiredDist = 4.25f;
 
     // Obstacle pull-in sweep so camera never clips inside buildings/walls
     float safeDist = desiredDist;

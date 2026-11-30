@@ -22,7 +22,7 @@
       "id": "obs_minapara_branches",
       "type": "LargeBranches",
       "label": "Shattered Branch Tangle",
-      "roadName": "Minapara Road (Ranikuthi Approach)",
+      "roadName": "Minapara Road (Bijoygarh Residential Approach)",
       "east_m": -1844.9,
       "north_m": -1489.7,
       "yaw_deg": -64.4,
@@ -81,6 +81,54 @@
       "clearPullSide": 0.0,
       "missionTag": "M01_RESCUE_SEN",
       "promptText": "COLLAPSED ROAD — TAKE DETOUR"
+    },
+    {
+      "id": "obs_m02_approach_branches",
+      "type": "LargeBranches",
+      "label": "Storm-Felled Station Branches",
+      "roadName": "Jadavpur Station Link Approach",
+      "east_m": 120.1,
+      "north_m": -69.4,
+      "yaw_deg": 109.8,
+      "edges": [131, 158],
+      "clearable": true,
+      "clearDurationSec": 2.8,
+      "blockRadiusM": 5.8,
+      "clearPullSide": 1.0,
+      "missionTag": "M02_THE_LAST_LOCAL",
+      "promptText": "HOLD E: CLEAR STATION APPROACH BRANCHES"
+    },
+    {
+      "id": "obs_m02_escape_debris",
+      "type": "RoadDebris",
+      "label": "Shattered Parapet Debris",
+      "roadName": "Kali Bari Lane",
+      "east_m": 34.2,
+      "north_m": -378.1,
+      "yaw_deg": -79.2,
+      "edges": [12839, 42559],
+      "clearable": true,
+      "clearDurationSec": 2.6,
+      "blockRadiusM": 5.6,
+      "clearPullSide": -1.0,
+      "missionTag": "M02_THE_LAST_LOCAL",
+      "promptText": "HOLD E: CLEAR ESCAPE DEBRIS"
+    },
+    {
+      "id": "obs_m02_escape_abandoned",
+      "type": "AbandonedVehicle",
+      "label": "Abandoned City Taxi",
+      "roadName": "Raja Subodh Chandra Mullick Road",
+      "east_m": -78.6,
+      "north_m": -47.2,
+      "yaw_deg": -171.3,
+      "edges": [42567],
+      "clearable": false,
+      "clearDurationSec": 0.0,
+      "blockRadiusM": 5.2,
+      "clearPullSide": 1.0,
+      "missionTag": "M02_THE_LAST_LOCAL",
+      "promptText": "ABANDONED VEHICLE — SWERVE OR DETOUR"
     }
   ]
 }

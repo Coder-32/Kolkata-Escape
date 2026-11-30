@@ -1,6 +1,7 @@
 #include "NavigationSystem.h"
 #include "CampusBuilder.h"
 #include "LandmarkAudit.h"
+#include "RailwaySystem.h"
 #include "TrafficSystem.h"
 
 #include <QJSEngine>
@@ -339,7 +340,7 @@ void NavigationSystem::rasterizeChunk(NavChunk &chunk) const {
                 static const float kPlazas[5][3] = {
                     { -76.0f,  200.0f, 34.0f}, // JU Shelter yard
                     { -86.1f, -114.9f, 26.0f}, // 8B Terminal
-                    { 371.7f, -179.1f, 34.0f}, // Jadavpur Station platform
+                    { 371.7f, -179.1f, 54.0f}, // Jadavpur Station platform + forecourt link
                     {  37.9f, -359.3f, 34.0f}, // KPC Hospital yard
                     {-984.8f,  522.0f, 28.0f}  // South City Mall plaza
                 };
@@ -368,7 +369,7 @@ void NavigationSystem::rasterizeChunk(NavChunk &chunk) const {
                     break;
                 }
             }
-            if (!blocked) {
+            if (!blocked && !RailwaySystem::isPointInJadavpurSite(mx, my)) {
                 for (int wi : localWater) {
                     const WaterPoly &wp = waterPolys[wi];
                     if (wp.rings.isEmpty() || !wp.bounds.contains(mapPt)) continue;
@@ -448,10 +449,12 @@ bool NavigationSystem::isBlockedPoint(float worldX, float worldZ, float worldY, 
                     if (b.rings.isEmpty() || !b.bounds.adjusted(-radius, -radius, radius, radius).contains(pt)) continue;
                     if (b.rings[0].containsPoint(pt, Qt::OddEvenFill)) return true;
                 }
-                for (int wi : grid.waterPolyCells[cIdx]) {
-                    const WaterPoly &wp = water[wi];
-                    if (wp.rings.isEmpty() || !wp.bounds.contains(pt)) continue;
-                    if (wp.rings[0].containsPoint(pt, Qt::OddEvenFill)) return true;
+                if (!RailwaySystem::isPointInJadavpurSite(mx, my)) {
+                    for (int wi : grid.waterPolyCells[cIdx]) {
+                        const WaterPoly &wp = water[wi];
+                        if (wp.rings.isEmpty() || !wp.bounds.contains(pt)) continue;
+                        if (wp.rings[0].containsPoint(pt, Qt::OddEvenFill)) return true;
+                    }
                 }
             }
         }
@@ -568,31 +571,33 @@ bool NavigationSystem::resolveCirclePush(float &worldX, float &worldZ, float wor
                     pushed = true;
                 }
             }
-            for (int wi : grid.waterPolyCells[cIdx]) {
-                const WaterPoly &wp = water[wi];
-                if (wp.rings.isEmpty() || !wp.bounds.adjusted(-1, -1, 1, 1).contains(QPointF(worldX, -worldZ))) continue;
-                const QPolygonF &poly = wp.rings[0];
-                if (poly.containsPoint(QPointF(worldX, -worldZ), Qt::OddEvenFill)) {
-                    float bestSq = 1e9f;
-                    float bx = worldX, bz = worldZ;
-                    for (int i = 0; i < poly.size(); ++i) {
-                        const QPointF &p0 = poly[i], &p1 = poly[(i + 1) % poly.size()];
-                        float t = 0.0f;
-                        const float dSq = distSqPointToSegment2D(worldX, worldZ,
-                                                                 static_cast<float>(p0.x()), static_cast<float>(-p0.y()),
-                                                                 static_cast<float>(p1.x()), static_cast<float>(-p1.y()), &t);
-                        if (dSq < bestSq) {
-                            bestSq = dSq;
-                            bx = static_cast<float>(p0.x() + (p1.x() - p0.x()) * t);
-                            bz = static_cast<float>(-(p0.y() + (p1.y() - p0.y()) * t));
+            if (!RailwaySystem::isPointInJadavpurSite(mx, my)) {
+                for (int wi : grid.waterPolyCells[cIdx]) {
+                    const WaterPoly &wp = water[wi];
+                    if (wp.rings.isEmpty() || !wp.bounds.adjusted(-1, -1, 1, 1).contains(QPointF(worldX, -worldZ))) continue;
+                    const QPolygonF &poly = wp.rings[0];
+                    if (poly.containsPoint(QPointF(worldX, -worldZ), Qt::OddEvenFill)) {
+                        float bestSq = 1e9f;
+                        float bx = worldX, bz = worldZ;
+                        for (int i = 0; i < poly.size(); ++i) {
+                            const QPointF &p0 = poly[i], &p1 = poly[(i + 1) % poly.size()];
+                            float t = 0.0f;
+                            const float dSq = distSqPointToSegment2D(worldX, worldZ,
+                                                                     static_cast<float>(p0.x()), static_cast<float>(-p0.y()),
+                                                                     static_cast<float>(p1.x()), static_cast<float>(-p1.y()), &t);
+                            if (dSq < bestSq) {
+                                bestSq = dSq;
+                                bx = static_cast<float>(p0.x() + (p1.x() - p0.x()) * t);
+                                bz = static_cast<float>(-(p0.y() + (p1.y() - p0.y()) * t));
+                            }
                         }
-                    }
-                    float nx = bx - worldX, nz = bz - worldZ;
-                    const float l = std::hypot(nx, nz);
-                    if (l > 1e-4f) {
-                        worldX = bx + (nx / l) * (radius + 0.1f);
-                        worldZ = bz + (nz / l) * (radius + 0.1f);
-                        pushed = true;
+                        float nx = bx - worldX, nz = bz - worldZ;
+                        const float l = std::hypot(nx, nz);
+                        if (l > 1e-4f) {
+                            worldX = bx + (nx / l) * (radius + 0.1f);
+                            worldZ = bz + (nz / l) * (radius + 0.1f);
+                            pushed = true;
+                        }
                     }
                 }
             }

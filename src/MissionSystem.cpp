@@ -1147,6 +1147,24 @@ bool MissionSystem::activateMissionById(const QString &id, bool buildRouteFromSt
     return false;
 }
 
+bool MissionSystem::restoreCurrentStep(const QString &stepId) {
+    if (m_missions.empty() || stepId.isEmpty() || m_campaignComplete) return false;
+    MissionDef &md = m_missions[m_currentIndex];
+    for (int i = 0; i < static_cast<int>(md.steps.size()); ++i) {
+        if (md.steps[i].id != stepId) continue;
+        for (int prior = 0; prior < static_cast<int>(md.steps.size()); ++prior) {
+            md.steps[prior].completed = prior < i;
+        }
+        activateStep(i, false);
+        setSequencePhase(SeqActiveStep);
+        qInfo() << "[MissionSequence] Restored objective" << md.id << stepId;
+        emit missionChanged();
+        emit progressChanged();
+        return true;
+    }
+    return false;
+}
+
 void MissionSystem::skipCurrentMission() {
     if (m_missions.empty()) return;
     if (m_campaignComplete) {
@@ -1349,7 +1367,14 @@ void MissionSystem::update(float worldX, float worldY, float worldZ, float speed
     const QString curStepTypeStr = (m_stepIndex >= 0 && m_stepIndex < static_cast<int>(md.steps.size()))
                                        ? md.steps[m_stepIndex].type
                                        : QString();
-    const bool requiresInteract = (curStepTypeStr == QLatin1String("interact_npc"));
+    const bool requiresInteract = (curStepTypeStr == QLatin1String("interact_npc") ||
+                                   curStepTypeStr == QLatin1String("station_rescue") ||
+                                   curStepTypeStr == QLatin1String("download_signal") ||
+                                   curStepTypeStr == QLatin1String("anchor_assault") ||
+                                   curStepTypeStr == QLatin1String("retrieve") ||
+                                   curStepTypeStr == QLatin1String("activate_relay") ||
+                                   curStepTypeStr == QLatin1String("charge_vajra") ||
+                                   curStepTypeStr == QLatin1String("boss_strike"));
 
     // PickupZone trigger: car inside disc at < 20 km/h (1.5 s) OR on-foot within 3.0 m of centre
     const bool groundLevel = (std::abs(worldY) < 2.2f);
@@ -1387,7 +1412,15 @@ void MissionSystem::update(float worldX, float worldY, float worldZ, float speed
                 m_toastVisible = true;
                 m_toastTimer = 2.5f;
                 emit toastChanged();
-                const bool nextIsInteract = (md.steps[m_stepIndex + 1].type == QLatin1String("interact_npc"));
+                const QString nextT = md.steps[m_stepIndex + 1].type;
+                const bool nextIsInteract = (nextT == QLatin1String("interact_npc") ||
+                                             nextT == QLatin1String("station_rescue") ||
+                                             nextT == QLatin1String("download_signal") ||
+                                             nextT == QLatin1String("anchor_assault") ||
+                                             nextT == QLatin1String("retrieve") ||
+                                             nextT == QLatin1String("activate_relay") ||
+                                             nextT == QLatin1String("charge_vajra") ||
+                                             nextT == QLatin1String("boss_strike"));
                 activateStep(m_stepIndex + 1, !nextIsInteract);
                 return;
             }
@@ -1659,7 +1692,16 @@ bool MissionSystem::completeCurrentInteractStep() {
     MissionDef &md = m_missions[m_currentIndex];
     if (m_stepIndex < 0 || m_stepIndex >= static_cast<int>(md.steps.size())) return false;
     MissionStep &curSt = md.steps[m_stepIndex];
-    if (curSt.type != QLatin1String("interact_npc")) return false;
+    if (curSt.type != QLatin1String("interact_npc") &&
+        curSt.type != QLatin1String("station_rescue") &&
+        curSt.type != QLatin1String("download_signal") &&
+        curSt.type != QLatin1String("anchor_assault") &&
+        curSt.type != QLatin1String("retrieve") &&
+        curSt.type != QLatin1String("activate_relay") &&
+        curSt.type != QLatin1String("charge_vajra") &&
+        curSt.type != QLatin1String("boss_strike")) {
+        return false;
+    }
 
     curSt.completed = true;
     if (m_dialogue && !curSt.dialogueOnComplete.isEmpty()) {
@@ -1667,15 +1709,52 @@ bool MissionSystem::completeCurrentInteractStep() {
     }
     emit stepCompleted(md.id, curSt.id, QStringLiteral("sfx_step_complete"));
     if (m_stepIndex + 1 < static_cast<int>(md.steps.size())) {
-        m_toastTitle = QStringLiteral("PROFESSOR SEN ABOARD");
-        m_toastMessage = QStringLiteral("Drive to Signal Processing Lab (Prajukti Bhavan)");
+        if (curSt.type == QLatin1String("interact_npc")) {
+            m_toastTitle = QStringLiteral("PROFESSOR SEN ABOARD");
+            m_toastMessage = QStringLiteral("Drive to Signal Processing Lab (Prajukti Bhavan)");
+        } else if (curSt.type == QLatin1String("station_rescue") && md.id == QLatin1String("M06")) {
+            m_toastTitle = QStringLiteral("SCHOOL GROUP SAFE");
+            m_toastMessage = QStringLiteral("Families are sheltered and the student radio team is on the network");
+        } else if (curSt.type == QLatin1String("station_rescue")) {
+            m_toastTitle = QStringLiteral("STATION RESCUE COMPLETE");
+            m_toastMessage = QStringLiteral("Retrieve the backup signal recording on Platform 1");
+        } else if (curSt.type == QLatin1String("download_signal")) {
+            m_toastTitle = QStringLiteral("SIGNAL RECORDING RECOVERED");
+            m_toastMessage = QStringLiteral("Return to JU Gate 3 Emergency Shelter");
+        } else {
+            m_toastTitle = QStringLiteral("FIELD OBJECTIVE COMPLETE");
+            m_toastMessage = curSt.text;
+        }
         m_toastVisible = true;
         m_toastTimer = 3.5f;
         emit toastChanged();
-        activateStep(m_stepIndex + 1, false);
+        const QString nextType = md.steps[m_stepIndex + 1].type;
+        const bool nextNeedsInteract = nextType == QLatin1String("interact_npc") ||
+                                       nextType == QLatin1String("station_rescue") ||
+                                       nextType == QLatin1String("download_signal") ||
+                                       nextType == QLatin1String("anchor_assault") ||
+                                       nextType == QLatin1String("retrieve") ||
+                                       nextType == QLatin1String("activate_relay") ||
+                                       nextType == QLatin1String("charge_vajra") ||
+                                       nextType == QLatin1String("boss_strike");
+        activateStep(m_stepIndex + 1, !nextNeedsInteract);
         return true;
     }
-    return false;
+
+    // The final field interaction completes the mission just like a final
+    // arrival step. Previously custom end-of-mission interactions could never
+    // advance the campaign because this helper only handled intermediate steps.
+    m_passengersCount = std::max(0, m_passengersCount + md.passengersDelta);
+    emit progressChanged();
+    m_toastTitle = QStringLiteral("OBJECTIVE COMPLETE • %1").arg(md.id);
+    m_toastMessage = curSt.text;
+    m_toastVisible = true;
+    m_toastTimer = 3.5f;
+    emit toastChanged();
+    emit objectiveArrived(md.id, md.title, targetName(), QStringLiteral("sfx_pickup_arrived"));
+    emit missionCompleted(md.id, md.nextMissionId);
+    setSequencePhase(SeqCompleteCard);
+    return true;
 }
 
 QString MissionSystem::currentStepText() const {

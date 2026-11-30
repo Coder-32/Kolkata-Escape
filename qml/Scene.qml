@@ -20,7 +20,9 @@ Window {
     property int pendingBakeGrabFrame: -1
     property int pendingBakeGrabWait: 0
     readonly property bool isMainMenu: gameManager && gameManager.state === 0
-    readonly property bool isSlides: gameManager && gameManager.state === 2 && gameManager.introPhase === 0
+    readonly property bool isSlides: (gameManager && gameManager.state === 2 && gameManager.introPhase === 0) ||
+                                   (typeof slidePlayer !== "undefined" && slidePlayer !== null && slidePlayer.active &&
+                                    (!gameManager || (gameManager.state !== 0 && gameManager.state !== 4 && gameManager.state !== 7)))
     readonly property bool isIncidentBaking: gameManager && gameManager.state === 2 && gameManager.introPhase === 1
     readonly property bool isIncidentPlay: gameManager && gameManager.state === 2 && gameManager.introPhase === 2
     readonly property bool isIncident3DActive: typeof incidentPlayer !== "undefined" && incidentPlayer !== null &&
@@ -536,6 +538,15 @@ Window {
                 event.accepted = false
                 return
             }
+            if (root.isSlides && typeof slidePlayer !== "undefined" && slidePlayer && slidePlayer.active) {
+                if (event.key === Qt.Key_Escape || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                    root.holdingSkipKey = true
+                } else if ((event.key === Qt.Key_Space || event.key === Qt.Key_Right) && !event.isAutoRepeat) {
+                    slidePlayer.nextSlide()
+                }
+                event.accepted = true
+                return
+            }
 
             if (target === "skip-only") {
                 if (root.isCutsceneActive) {
@@ -611,7 +622,14 @@ Window {
                 }
                 else if (event.key === Qt.Key_B) { root.keyLookBehind = true; vehicleCtrl.setLookBehindInput(true); event.accepted = true }
                 else if (event.key === Qt.Key_E && root.isGameplayVisible && (typeof act0System === "undefined" || !act0System || !act0System.active)) {
-                    if (typeof roadObstacles !== "undefined" && roadObstacles && roadObstacles.hasNearbyClearable) {
+                    if (missionSystem && missionSystem.missionId === "M17" && missionSystem.insidePickupZone &&
+                            ["boss_strike", "anchor_assault"].indexOf(missionSystem.currentStepType) >= 0 && playerChar) {
+                        if (vehicleCtrl.speedKmh < 5.0) playerChar.beginExitCar()
+                        else playerChar.showFeedback("STOP THE CAR TO APPROACH THE HARVESTER RELAY", 2.0)
+                    } else if (missionSystem && missionSystem.insidePickupZone &&
+                            ["anchor_assault", "retrieve", "activate_relay", "boss_strike"].indexOf(missionSystem.currentStepType) >= 0) {
+                        missionSystem.completeCurrentInteractStep()
+                    } else if (typeof roadObstacles !== "undefined" && roadObstacles && roadObstacles.hasNearbyClearable) {
                         roadObstacles.setClearingHeld(true)
                     } else if (typeof npcTaskSystem !== "undefined" && npcTaskSystem) {
                         npcTaskSystem.handlePrimaryInteract()
@@ -626,8 +644,15 @@ Window {
                 else if (event.key === Qt.Key_Shift) { playerChar.setSprintInput(true); event.accepted = true }
                 else if (event.key === Qt.Key_Space) { playerChar.setJumpInput(true); event.accepted = true }
                 else if (event.key === Qt.Key_E && root.isGameplayVisible) {
-                    if (typeof npcTaskSystem !== "undefined" && npcTaskSystem) {
-                        npcTaskSystem.handlePrimaryInteract()
+                    if (missionSystem && missionSystem.insidePickupZone &&
+                            ["anchor_assault", "retrieve", "activate_relay", "boss_strike"].indexOf(missionSystem.currentStepType) >= 0) {
+                        missionSystem.completeCurrentInteractStep()
+                    } else if (typeof npcTaskSystem !== "undefined" && npcTaskSystem) {
+                        if (npcTaskSystem.nearSignalConsole && !npcTaskSystem.signalRecordingRecovered) {
+                            npcTaskSystem.setSignalDownloadHeld(true)
+                        } else {
+                            npcTaskSystem.handlePrimaryInteract()
+                        }
                     }
                     event.accepted = true
                 }
@@ -700,6 +725,7 @@ Window {
                 else if (event.key === Qt.Key_D || event.key === Qt.Key_Right) { playerChar.setRightInput(false); event.accepted = true }
                 else if (event.key === Qt.Key_Shift) { playerChar.setSprintInput(false); event.accepted = true }
                 else if (event.key === Qt.Key_Space) { playerChar.setJumpInput(false); event.accepted = true }
+                else if (event.key === Qt.Key_E) { if (typeof npcTaskSystem !== "undefined" && npcTaskSystem) npcTaskSystem.setSignalDownloadHeld(false); event.accepted = true }
             } else {
                 if (event.key === Qt.Key_W) { keyW = false; event.accepted = true }
                 else if (event.key === Qt.Key_S) { keyS = false; event.accepted = true }
@@ -1293,7 +1319,10 @@ Window {
             objectName: "view3dItem"
             anchors.fill: parent
             visible: !root.isRaceModeActive
-            camera: (root.drivingMode && !root.onFootMode && vehicleCtrl && vehicleCtrl.cameraMode === 1) ? cockpitCamera : camera
+            camera: gameManager && gameManager.finalBossEncounterActive
+                    ? finaleCamera
+                    : ((root.drivingMode && !root.onFootMode && vehicleCtrl && vehicleCtrl.cameraMode === 1)
+                       ? cockpitCamera : camera)
             onCameraChanged: console.log("[Scene] view3d.camera changed to:", (camera === cockpitCamera ? "cockpitCamera" : "world camera"))
 
             Connections {
@@ -1449,6 +1478,24 @@ Window {
                                        : (root.isMainMenu ? 62 : (root.drivingMode
                                                                   ? (root.onFootMode && typeof playerChar !== "undefined" && playerChar ? playerChar.camFov : vehicleCtrl.camFov)
                                                                   : (gameManager ? gameManager.fovSetting : 65))))))
+                    frustumCullingEnabled: true
+                }
+            }
+
+                Node {
+                id: finaleCameraRig
+                position: gameManager
+                          ? gameManager.finalBossCenter + Qt.vector3d(
+                                gameManager.finalBossPhase === 3 ? -1.2 : gameManager.finalBossPhase >= 6 ? 1.0 : 0.0,
+                                gameManager.finalBossPhase >= 7 ? 8.2 : 6.8,
+                                gameManager.finalBossPhase === 4 ? 17.0 : 15.5)
+                          : Qt.vector3d(0.0, 6.8, 15.5)
+                eulerRotation.x: -12.0
+                PerspectiveCamera {
+                    id: finaleCamera
+                    clipNear: 0.1
+                    clipFar: 3000
+                    fieldOfView: 46
                     frustumCullingEnabled: true
                 }
             }
@@ -2020,6 +2067,52 @@ Window {
                 materials: [detailMaterial]
                 castsShadows: false
                 receivesShadows: true
+            }
+
+            // M01 one-time Repair Gear: a small metallic roadside crate with
+            // a restrained cyan glow. Collection state and the exact 5% HP
+            // repair are owned by GameManager/VehicleController.
+            Node {
+                id: repairGearPickup
+                visible: !root.carViewerMode && gameManager && gameManager.repairGearAvailable
+                position: gameManager ? gameManager.repairGearPos : Qt.vector3d(-864.0, 0.8, 820.0)
+                property real bobOffset: 0.0
+                SequentialAnimation on bobOffset {
+                    running: repairGearPickup.visible
+                    loops: Animation.Infinite
+                    NumberAnimation { from: -0.08; to: 0.12; duration: 900; easing.type: Easing.InOutSine }
+                    NumberAnimation { from: 0.12; to: -0.08; duration: 900; easing.type: Easing.InOutSine }
+                }
+                NumberAnimation on eulerRotation.y {
+                    running: repairGearPickup.visible
+                    from: 0; to: 360; duration: 5200; loops: Animation.Infinite
+                }
+                Model {
+                    source: "#Cylinder"
+                    position.y: repairGearPickup.bobOffset
+                    scale: Qt.vector3d(0.55, 0.20, 0.55)
+                    materials: PrincipledMaterial {
+                        baseColor: "#64748B"
+                        metalness: 0.92
+                        roughness: 0.28
+                        emissiveFactor: Qt.vector3d(0.05, 0.34, 0.40)
+                    }
+                    castsShadows: true
+                    receivesShadows: true
+                }
+                Model {
+                    source: "#Cube"
+                    position: Qt.vector3d(0.0, 0.20 + repairGearPickup.bobOffset, 0.0)
+                    scale: Qt.vector3d(0.56, 0.16, 0.56)
+                    materials: PrincipledMaterial {
+                        baseColor: "#0F766E"
+                        metalness: 0.65
+                        roughness: 0.35
+                        emissiveFactor: Qt.vector3d(0.02, 0.25, 0.28)
+                    }
+                    castsShadows: true
+                    receivesShadows: true
+                }
             }
 
             // Floating landmark billboard labels (<= 300 m, roof-anchored, screen-overlap hidden)
@@ -2839,6 +2932,341 @@ Window {
                 }
             }
 
+            // The Veil's three Anchors are world objects, not mission markers.
+            // Reveal each only when its chapter begins; retain fractured ruins
+            // in later chapters to make the changing Veil legible in the world.
+            AnchorSpire {
+                // First Anchor: at the South City school shelter, inside the local campaign zone.
+                worldPosition: Qt.vector3d(-870.9, 0.0, -399.7)
+                signalColor: "#4de3ff"
+                storyActive: gameManager && gameManager.storyActive && (gameManager.state === 3 || gameManager.state === 4)
+                discovered: missionSystem && missionSystem.missionIndex >= 4
+                phaseLockActive: gameManager && !gameManager.anchorOneDisabled
+            }
+            AnchorSpire {
+                // Second Anchor: at the Jadavpur 8B relay terminal.
+                worldPosition: Qt.vector3d(-65.8, 0.0, 108.4)
+                signalColor: "#f4a340"
+                storyActive: gameManager && gameManager.storyActive && (gameManager.state === 3 || gameManager.state === 4)
+                discovered: missionSystem && missionSystem.missionIndex >= 4
+                phaseLockActive: gameManager && !gameManager.anchorTwoDisabled
+            }
+            AnchorSpire {
+                worldPosition: Qt.vector3d(-987.9, 0.0, -599.7)
+                signalColor: "#dc6cf0"
+                storyActive: gameManager && gameManager.storyActive && (gameManager.state === 3 || gameManager.state === 4)
+                discovered: missionSystem && missionSystem.missionIndex >= 5
+                phaseLockActive: gameManager && !gameManager.anchorThreeDisabled
+            }
+
+            Node {
+                id: m17Harvester
+                visible: gameManager && gameManager.storyActive && missionSystem &&
+                         missionSystem.missionId === "M17" && !gameManager.anchorThreeDisabled
+                position: Qt.vector3d(-987.9, 0.0, -599.7)
+                property real pulse: 0.45
+                SequentialAnimation on pulse {
+                    running: m17Harvester.visible
+                    loops: Animation.Infinite
+                    NumberAnimation { from: 0.25; to: 0.8; duration: 900; easing.type: Easing.InOutSine }
+                    NumberAnimation { from: 0.8; to: 0.25; duration: 900; easing.type: Easing.InOutSine }
+                }
+
+                // A distant multi-limbed alien machine guards the final Anchor.
+                // It telegraphs through its shield and core; it is not a combat
+                // target for Ramesh.
+                Model {
+                    source: "#Sphere"
+                    position: Qt.vector3d(0.0, 18.0, 0.0)
+                    scale: Qt.vector3d(0.055, 0.085, 0.055)
+                    materials: [PrincipledMaterial { baseColor: "#321b45"; metalness: 0.72; roughness: 0.3; emissiveFactor: Qt.vector3d(0.10, 0.015, 0.22) }]
+                }
+                Model {
+                    source: "#Sphere"
+                    position: Qt.vector3d(0.0, 18.0, 0.0)
+                    scale: Qt.vector3d(0.10, 0.14, 0.10)
+                    materials: [PrincipledMaterial { baseColor: "#a855f7"; opacity: 0.12 + m17Harvester.pulse * 0.12; emissiveFactor: Qt.vector3d(0.32, 0.04, 0.62); lighting: PrincipledMaterial.NoLighting }]
+                }
+                Model {
+                    source: "#Sphere"
+                    position: Qt.vector3d(0.0, 18.0, -4.2)
+                    scale: Qt.vector3d(0.019, 0.025, 0.014)
+                    materials: [PrincipledMaterial { baseColor: "#ff536b"; emissiveFactor: Qt.vector3d(0.95, 0.04, 0.16); lighting: PrincipledMaterial.NoLighting }]
+                }
+                Node {
+                    position: Qt.vector3d(0.0, 19.0, 0.0)
+                    SequentialAnimation on eulerRotation.y {
+                        running: m17Harvester.visible
+                        loops: Animation.Infinite
+                        NumberAnimation { from: 0.0; to: 360.0; duration: 12000; easing.type: Easing.Linear }
+                    }
+                    Model {
+                        source: "#Cylinder"
+                        position: Qt.vector3d(0.0, 0.0, 0.0)
+                        scale: Qt.vector3d(0.11, 0.002, 0.11)
+                        materials: [PrincipledMaterial { baseColor: "#c084fc"; metalness: 0.6; opacity: 0.7; emissiveFactor: Qt.vector3d(0.28, 0.03, 0.54) }]
+                    }
+                    Model {
+                        source: "#Cylinder"
+                        position: Qt.vector3d(0.0, 1.4, 0.0)
+                        scale: Qt.vector3d(0.085, 0.0015, 0.085)
+                        materials: [PrincipledMaterial { baseColor: "#fb7185"; metalness: 0.45; opacity: 0.64; emissiveFactor: Qt.vector3d(0.64, 0.04, 0.14) }]
+                    }
+                }
+                Repeater3D {
+                    model: 4
+                    delegate: Node {
+                        property real angle: index * 90.0
+                        position: Qt.vector3d(5.0 * Math.cos(angle * Math.PI / 180.0), 9.0,
+                                              5.0 * Math.sin(angle * Math.PI / 180.0))
+                        eulerRotation.z: (index % 2 === 0) ? 20.0 : -20.0
+                        Model {
+                            source: "#Cylinder"
+                            position: Qt.vector3d(0.0, 0.0, 0.0)
+                            scale: Qt.vector3d(0.012, 0.09, 0.012)
+                            materials: [PrincipledMaterial { baseColor: "#39234a"; metalness: 0.65; roughness: 0.38 }]
+                        }
+                        Model {
+                            source: "#Sphere"
+                            position: Qt.vector3d(0.0, -5.2, 0.0)
+                            scale: Qt.vector3d(0.016, 0.019, 0.016)
+                            materials: [PrincipledMaterial { baseColor: "#8b5cf6"; emissiveFactor: Qt.vector3d(0.18, 0.03, 0.38) }]
+                        }
+                    }
+                }
+            }
+
+            // The preserved finale plays on a dedicated, lit stage. The artwork
+            // is a distant background plate; the two NPCs remain fully 3D and
+            // animated in the foreground.
+            Node {
+                id: finaleStage
+                visible: gameManager && gameManager.finalBossEncounterActive
+                position: gameManager ? gameManager.finalBossCenter : Qt.vector3d(0, 0, 0)
+                Model {
+                    source: "#Rectangle"
+                    position: Qt.vector3d(0, 1.2, -38)
+                    scale: Qt.vector3d(0.72, 0.405, 1.0)
+                    materials: [PrincipledMaterial {
+                        baseColor: "#ffffff"
+                        baseColorMap: Texture {
+                            source: "qrc:/qt/qml/KolkataEscape/assets/story_final/finale_arena_backdrop.png"
+                            generateMipmaps: true
+                            mipFilter: Texture.Linear
+                        }
+                        lighting: PrincipledMaterial.NoLighting
+                        opacity: gameManager && gameManager.finalBossPhase >= 7 ? 1.0 : 0.58
+                    }]
+                }
+                Model {
+                    source: "#Cube"
+                    position: Qt.vector3d(0, -0.48, 0)
+                    scale: Qt.vector3d(0.22, 0.008, 0.16)
+                    materials: [PrincipledMaterial { baseColor: "#292c35"; metalness: 0.24; roughness: 0.94 }]
+                }
+                PointLight {
+                    position: Qt.vector3d(-1, 7, 1)
+                    color: "#ff8457"
+                    brightness: 165
+                    quadraticFade: 0.015
+                }
+                PointLight {
+                    position: Qt.vector3d(1, 5, -2)
+                    color: "#53d9ef"
+                    brightness: 135
+                    quadraticFade: 0.018
+                }
+            }
+
+            // Finale actors are instantiated only for the final authored scene.
+            // Their positions and attack poses are driven by the skip-safe timeline.
+            Node {
+                id: finaleActors
+                visible: gameManager && gameManager.finalBossEncounterActive
+                Node {
+                    position: gameManager
+                              ? gameManager.finalBossCenter + Qt.vector3d(
+                                    gameManager.finalBossPhase === 0 ? -4.4
+                                    : gameManager.finalBossPhase === 1 ? -3.0
+                                    : gameManager.finalBossPhase === 3 ? -0.8
+                                    : gameManager.finalBossPhase === 4 ? -3.4
+                                    : gameManager.finalBossPhase >= 6 ? -0.8 : -2.4,
+                                    0.0, 0.0)
+                              : Qt.vector3d(-4.0, 0.0, 0.0)
+                    eulerRotation.y: -90.0
+                    Behavior on position { Vector3dAnimation { duration: 650; easing.type: Easing.InOutCubic } }
+                    HumanoidModel {
+                        charScale: 3.2
+                        shirtColor: "#171923"
+                        pantsColor: "#0b0c12"
+                        skinColor: "#b78a61"
+                        hairColor: "#171923"
+                        shoeColor: "#d9a441"
+                        beltColor: "#bd8c34"
+                        animState: gameManager && gameManager.finalBossPhase >= 8 ? 10
+                                   : gameManager && gameManager.finalBossPhase >= 4 ? 9
+                                   : (gameManager && gameManager.finalBossPhase >= 1 ? 2 : 0)
+                        torsoLeanDeg: gameManager && (gameManager.finalBossPhase === 1 || gameManager.finalBossPhase === 3 || gameManager.finalBossPhase === 6) ? -24.0
+                                      : gameManager && gameManager.finalBossPhase === 4 ? 34.0 : 0.0
+                        armSwingL: gameManager && (gameManager.finalBossPhase === 1 || gameManager.finalBossPhase === 3 || gameManager.finalBossPhase === 6) ? -58.0 : 0.0
+                        armSwingR: gameManager && gameManager.finalBossPhase === 4 ? 68.0 : 14.0
+                        legSwingL: gameManager && (gameManager.finalBossPhase === 1 || gameManager.finalBossPhase === 3) ? 38.0 : 0.0
+                        legSwingR: gameManager && gameManager.finalBossPhase === 1 ? -32.0 : 0.0
+                    }
+                    Model {
+                        source: "#Cube"
+                        position: Qt.vector3d(0.0, 4.55, 0.0)
+                        scale: Qt.vector3d(0.015, 0.004, 0.009)
+                        materials: [PrincipledMaterial { baseColor: "#b88a35"; metalness: 0.82; roughness: 0.28; emissiveFactor: Qt.vector3d(0.18, 0.10, 0.02) }]
+                    }
+                    Model {
+                        source: "#Cylinder"
+                        position: Qt.vector3d(0.0, 5.1, -0.5)
+                        scale: Qt.vector3d(0.0015, 0.038, 0.0015)
+                        materials: [PrincipledMaterial { baseColor: "#deb34c"; metalness: 0.78; roughness: 0.3 }]
+                    }
+                }
+                Node {
+                    position: gameManager
+                              ? gameManager.finalBossCenter + Qt.vector3d(
+                                    gameManager.finalBossPhase <= 1 ? 4.4
+                                    : gameManager.finalBossPhase === 2 ? 2.8
+                                    : gameManager.finalBossPhase === 3 ? 0.5
+                                    : gameManager.finalBossPhase === 4 ? 3.3
+                                    : gameManager.finalBossPhase === 5 ? 2.6
+                                    : gameManager.finalBossPhase >= 6 ? 0.8 : 2.0,
+                                    0.0, -0.5)
+                              : Qt.vector3d(4.0, 0.0, -0.5)
+                    eulerRotation.y: 90.0
+                    Behavior on position { Vector3dAnimation { duration: 650; easing.type: Easing.InOutCubic } }
+                    HumanoidModel {
+                        charScale: 3.35
+                        shirtColor: "#164e63"
+                        pantsColor: "#082f49"
+                        skinColor: "#78d6df"
+                        hairColor: "#e7fbff"
+                        shoeColor: "#67e8f9"
+                        beltColor: "#22d3ee"
+                        animState: gameManager && (gameManager.finalBossPhase === 4 || gameManager.finalBossPhase === 5) ? 8
+                                   : (gameManager && gameManager.finalBossPhase >= 2 ? 2 : 0)
+                        torsoLeanDeg: gameManager && gameManager.finalBossPhase >= 2 && gameManager.finalBossPhase <= 3 ? -26.0
+                                      : gameManager && gameManager.finalBossPhase === 5 ? 28.0 : 0.0
+                        armSwingL: gameManager && gameManager.finalBossPhase >= 2 && gameManager.finalBossPhase <= 3 ? 54.0
+                                   : gameManager && gameManager.finalBossPhase >= 6 ? 66.0 : 0.0
+                        armSwingR: gameManager && gameManager.finalBossPhase >= 2 && gameManager.finalBossPhase <= 3 ? -54.0
+                                   : gameManager && gameManager.finalBossPhase >= 6 ? -54.0 : 0.0
+                        legSwingL: gameManager && gameManager.finalBossPhase === 3 ? 34.0
+                                   : gameManager && gameManager.finalBossPhase === 6 ? 24.0 : 0.0
+                        legSwingR: gameManager && gameManager.finalBossPhase === 3 ? -30.0 : 0.0
+                    }
+                    Model {
+                        source: "#Cube"
+                        position: Qt.vector3d(0.0, 4.5, 0.0)
+                        scale: Qt.vector3d(0.015, 0.0035, 0.009)
+                        materials: [PrincipledMaterial { baseColor: "#22d3ee"; metalness: 0.72; roughness: 0.24; emissiveFactor: Qt.vector3d(0.02, 0.24, 0.32) }]
+                    }
+                }
+                Model {
+                    visible: gameManager && (gameManager.finalBossPhase === 2 || gameManager.finalBossPhase === 3 || gameManager.finalBossPhase === 6 || gameManager.finalBossPhase === 7)
+                    source: "#Sphere"
+                    position: gameManager ? gameManager.finalBossCenter + Qt.vector3d(0.0, 3.5, -0.2) : Qt.vector3d(0.0, 3.5, 0.0)
+                    scale: gameManager && gameManager.finalBossPhase >= 6
+                           ? Qt.vector3d(1.8, 1.8, 1.8) : Qt.vector3d(0.8, 0.8, 0.8)
+                    materials: [PrincipledMaterial { baseColor: "#67e8f9"; opacity: 0.72; emissiveFactor: Qt.vector3d(0.14, 0.68, 0.92); lighting: PrincipledMaterial.NoLighting }]
+                }
+            }
+
+            // M02: Jadavpur Railway Station Interactive Props & Kael-Vor 60m Sky Hologram
+            Node {
+                id: m02StationAndHologramNode
+                visible: !root.carViewerMode && !root.isMainMenu && gameManager && (gameManager.stationSceneActive || gameManager.kaelVorBroadcastActive)
+                property real holoPulse: 0.5
+                SequentialAnimation on holoPulse {
+                    running: m02StationAndHologramNode.visible && gameManager && gameManager.kaelVorBroadcastActive
+                    loops: Animation.Infinite
+                    NumberAnimation { from: 0.25; to: 1.0; duration: 950; easing.type: Easing.InOutSine }
+                    NumberAnimation { from: 1.0; to: 0.25; duration: 950; easing.type: Easing.InOutSine }
+                }
+
+                // Platform 1 Backup Signal Control Console
+                Model {
+                    visible: gameManager && gameManager.stationSceneActive && vfxSystem && vfxSystem.signalConsoleGeo
+                    geometry: vfxSystem ? vfxSystem.signalConsoleGeo : null
+                    position: gameManager ? gameManager.signalConsolePos : Qt.vector3d(356.0, 0.9, 175.0)
+                    castsShadows: true; receivesShadows: true
+                    materials: [
+                        PrincipledMaterial {
+                            vertexColorsEnabled: true
+                            roughness: 0.35
+                            metalness: 0.55
+                            emissiveFactor: (gameManager && gameManager.signalRecordingRecovered)
+                                            ? Qt.vector3d(0.08, 0.42, 0.22)
+                                            : Qt.vector3d(0.06, 0.28, 0.48)
+                        }
+                    ]
+                }
+
+                // Jammed Station Access Gate (visible closed until TASK_M02_OPEN_GATE completes)
+                Model {
+                    visible: gameManager && gameManager.stationSceneActive && !gameManager.jammedGateOpen
+                    source: "#Cube"
+                    position: gameManager ? Qt.vector3d(gameManager.jammedGatePos.x, gameManager.jammedGatePos.y + 1.3, gameManager.jammedGatePos.z) : Qt.vector3d(352.0, 1.3, 198.0)
+                    scale: Qt.vector3d(0.0035, 0.026, 0.042)
+                    castsShadows: true; receivesShadows: true
+                    materials: [ PrincipledMaterial { baseColor: "#991b1b"; roughness: 0.45; metalness: 0.65; emissiveFactor: Qt.vector3d(0.32, 0.05, 0.04) } ]
+                }
+
+                // Safe Assembly Point Marker Pad & Beacon at Jadavpur Station Forecourt
+                Model {
+                    visible: gameManager && gameManager.stationSceneActive
+                    source: "#Cylinder"
+                    position: gameManager ? Qt.vector3d(gameManager.assemblyPointPos.x, gameManager.assemblyPointPos.y + 0.08, gameManager.assemblyPointPos.z) : Qt.vector3d(346.0, 0.08, 192.0)
+                    scale: Qt.vector3d(0.055, 0.0012, 0.055)
+                    castsShadows: false; receivesShadows: true
+                    materials: [ PrincipledMaterial { baseColor: "#10b981"; roughness: 0.35; opacity: 0.72; emissiveFactor: Qt.vector3d(0.10, 0.55, 0.30) } ]
+                }
+
+                // Main Villain First Appearance: ~60m Armored Kael-Vor Hologram over Smoky Station Sky
+                Node {
+                    visible: gameManager && gameManager.kaelVorBroadcastActive
+                    position: gameManager ? gameManager.kaelVorHologramPos : Qt.vector3d(375.7, 52.0, 84.1)
+                    eulerRotation.y: gameManager ? gameManager.kaelVorHologramYaw : 180.0
+
+                    Model {
+                        geometry: vfxSystem ? vfxSystem.warlordHologramGeo : null
+                        scale: Qt.vector3d(60.0, 60.0, 60.0)
+                        castsShadows: false; receivesShadows: false
+                        materials: [
+                            PrincipledMaterial {
+                                vertexColorsEnabled: true
+                                roughness: 0.42
+                                metalness: 0.35
+                                opacity: 0.96
+                                emissiveFactor: Qt.vector3d(0.02 + 0.04 * m02StationAndHologramNode.holoPulse,
+                                                           0.05 + 0.08 * m02StationAndHologramNode.holoPulse,
+                                                           0.08 + 0.12 * m02StationAndHologramNode.holoPulse)
+                            }
+                        ]
+                    }
+
+                    // Dual Hologram Projection Rings
+                    Model {
+                        source: "#Cylinder"
+                        position: Qt.vector3d(0, -14.0, 0)
+                        scale: Qt.vector3d(0.46, 0.008, 0.46)
+                        castsShadows: false; receivesShadows: false
+                        materials: [ PrincipledMaterial { baseColor: "#38bdf8"; opacity: 0.28 + 0.16 * m02StationAndHologramNode.holoPulse; emissiveFactor: Qt.vector3d(0.15, 0.65, 0.95) } ]
+                    }
+                    Model {
+                        source: "#Cylinder"
+                        position: Qt.vector3d(0, 6.0, 0)
+                        scale: Qt.vector3d(0.36, 0.006, 0.36)
+                        castsShadows: false; receivesShadows: false
+                        materials: [ PrincipledMaterial { baseColor: "#f59e0b"; opacity: 0.22 + 0.14 * m02StationAndHologramNode.holoPulse; emissiveFactor: Qt.vector3d(0.85, 0.55, 0.12) } ]
+                    }
+                }
+            }
+
             // Player Drivable Car (Rebuilt from Qt Quick 3D built-in primitives only: #Cube, #Cylinder)
             Node {
                 id: playerCarNode
@@ -3295,7 +3723,9 @@ Window {
                     var dx = mouse.x - lastX
                     var dy = mouse.y - lastY
                     if (root.onFootMode && typeof playerChar !== "undefined" && playerChar) {
-                        playerChar.addMouseLook(-dx * 0.22, -dy * 0.22)
+                        // Free look follows mouse and trackpad movement; the C++
+                        // sensitivity is applied once, and rightward input looks right.
+                        playerChar.addMouseLook(dx, -dy)
                     } else if (vehicleCtrl.cameraMode === 1) {
                         // First-Person Cockpit Head Look (+-100 deg yaw, -40..+40 deg pitch)
                         if (mouse.buttons & (Qt.LeftButton | Qt.RightButton)) {
@@ -4614,6 +5044,23 @@ Window {
                 font.pixelSize: 11
                 font.family: "Consolas"
             }
+            Rectangle {
+                visible: missionSystem.insidePickupZone &&
+                         ["anchor_assault", "retrieve", "activate_relay", "boss_strike"].indexOf(missionSystem.currentStepType) >= 0
+                width: parent.width
+                height: 30
+                radius: 5
+                color: "#D91E293B"
+                border.color: "#22D3EE"
+                Text {
+                    anchors.centerIn: parent
+                    text: "PRESS E  •  " + missionSystem.currentStepText
+                    color: "#A5F3FC"
+                    font.pixelSize: 11
+                    font.bold: true
+                    font.family: "Consolas"
+                }
+            }
         }
     }
 
@@ -5184,7 +5631,7 @@ Window {
         visible: typeof railwaySystem !== "undefined" && railwaySystem && (root.showStationSchedule || railwaySystem.paAnnouncementText.length > 0 || railwaySystem.nearbyVendorCall.length > 0)
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.topMargin: 96
+        anchors.topMargin: (typeof attackDayTimeBadge !== "undefined" && attackDayTimeBadge.visible) ? 124 : 96
         anchors.rightMargin: 18
         width: 340
         height: stationCol.implicitHeight + 20
@@ -5269,7 +5716,7 @@ Window {
         visible: root.isGameplayVisible && gameManager && gameManager.storyActive && gameManager.openingStage > 0 && !root.carViewerMode
         anchors.top: parent.top
         anchors.right: parent.right
-        anchors.topMargin: 72
+        anchors.topMargin: 64
         anchors.rightMargin: 18
         width: timeBadgeCol.implicitWidth + 24
         height: timeBadgeCol.implicitHeight + 12
@@ -5456,8 +5903,8 @@ Window {
 
         Rectangle {
             anchors.centerIn: parent
-            width: 560
-            height: 290
+            width: 610
+            height: 315
             radius: 14
             color: "#F00B1324"
             border.color: "#34D399"
@@ -5492,25 +5939,279 @@ Window {
                     font.pixelSize: 13
                     font.family: "Consolas"
                 }
-                Rectangle {
+                Row {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: 250
-                    height: 44
+                    spacing: 14
+                    Rectangle {
+                        width: 268
+                        height: 44
+                        radius: 8
+                        color: "#0F766E"
+                        border.color: "#2DD4BF"
+                        border.width: 1.5
+                        Text {
+                            anchors.centerIn: parent
+                            text: "NEXT: M02 — THE LAST LOCAL"
+                            color: "#FFFFFF"
+                            font.pixelSize: 13
+                            font.bold: true
+                            font.family: "Consolas"
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: gameManager.advanceM01ToM02()
+                        }
+                    }
+                    Rectangle {
+                        width: 210
+                        height: 44
+                        radius: 8
+                        color: "#065F46"
+                        border.color: "#34D399"
+                        Text {
+                            anchors.centerIn: parent
+                            text: "RETURN TO MAIN MENU"
+                            color: "#FFFFFF"
+                            font.pixelSize: 13
+                            font.bold: true
+                            font.family: "Consolas"
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: gameManager.dismissLabCompletion()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // M02: Station Cabin Capacity & Safe Assembly Point Status Badge
+    Rectangle {
+        id: m02StationStatusBadge
+        z: 58
+        visible: gameManager && gameManager.stationSceneActive && root.isGameplayVisible && !root.carViewerMode && !root.isCutsceneActive
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 62
+        anchors.left: parent.left
+        anchors.leftMargin: 18
+        width: 310
+        height: 68
+        radius: 10
+        color: "#D80A1220"
+        border.color: "#38BDF8"
+        border.width: 1.5
+
+        Column {
+            anchors.centerIn: parent
+            width: parent.width - 24
+            spacing: 4
+            Text {
+                text: "JADAVPUR STATION EVACUATION"
+                color: "#38BDF8"
+                font.pixelSize: 11
+                font.bold: true
+                font.family: "Consolas"
+            }
+            Text {
+                property int seatPax: npcSystem ? npcSystem.passengerCount : 0
+                property int safeAsm: gameManager ? gameManager.assemblySafeCount : 0
+                text: "CAR SEATS: " + seatPax + "/4" + (seatPax >= 4 ? " (FULL)" : "") + "  •  ASSEMBLY SAFE: " + safeAsm
+                color: seatPax >= 4 ? "#FBBF24" : "#E2E8F0"
+                font.pixelSize: 12
+                font.bold: true
+                font.family: "Consolas"
+            }
+            Text {
+                text: gameManager && gameManager.signalRecordingRecovered ? "SIGNAL RECORDING: SECURED" : "SIGNAL RECORDING: PENDING CONSOLE"
+                color: gameManager && gameManager.signalRecordingRecovered ? "#34D399" : "#94A3B8"
+                font.pixelSize: 11
+                font.family: "Consolas"
+            }
+        }
+    }
+
+    // M02: Hold-[E] Backup Signal Download Prompt & Waveform Progress Bar
+    Rectangle {
+        id: m02SignalDownloadHud
+        z: 86
+        visible: npcTaskSystem && root.isGameplayVisible && !root.carViewerMode && !root.isCutsceneActive
+                 && (npcTaskSystem.holdDownloadPromptVisible || (npcTaskSystem.signalDownloadProgress > 0.01 && !npcTaskSystem.signalRecordingRecovered))
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 132
+        width: 440
+        height: 82
+        radius: 12
+        color: "#E8071222"
+        border.color: "#38BDF8"
+        border.width: 2
+
+        Column {
+            anchors.centerIn: parent
+            width: parent.width - 36
+            spacing: 8
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "HOLD [E]: DOWNLOAD SIGNAL RECORDING  (" + Math.round((npcTaskSystem ? npcTaskSystem.signalDownloadProgress : 0.0) * 100) + "%)"
+                color: "#F8FAFC"
+                font.pixelSize: 13
+                font.bold: true
+                font.family: "Consolas"
+            }
+            Rectangle {
+                width: parent.width
+                height: 12
+                radius: 6
+                color: "#1E293B"
+                border.color: "#475569"
+                Rectangle {
+                    width: parent.width * Math.max(0.0, Math.min(1.0, npcTaskSystem ? npcTaskSystem.signalDownloadProgress : 0.0))
+                    height: parent.height
+                    radius: 6
+                    color: "#22D3EE"
+                }
+            }
+        }
+    }
+
+    // M02: Shelter Waveform Analysis Panel & Mission Complete Card (M03 Available Next)
+    Rectangle {
+        id: m02ShelterOverlay
+        z: 122
+        visible: gameManager && (gameManager.showM02AnalysisPanel || gameManager.openingStage === 14) && !root.carViewerMode
+        enabled: visible
+        anchors.fill: parent
+        color: gameManager && gameManager.openingStage === 14 ? "#C8040812" : "#96040812"
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: 640
+            height: gameManager && gameManager.openingStage === 14 ? 360 : 250
+            radius: 14
+            color: "#F20A1324"
+            border.color: gameManager && gameManager.openingStage === 14 ? "#34D399" : "#38BDF8"
+            border.width: 2
+
+            Column {
+                anchors.centerIn: parent
+                width: parent.width - 52
+                spacing: 12
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: gameManager && gameManager.openingStage === 14 ? "MISSION COMPLETE • M02: THE LAST LOCAL" : "SIGNAL PROCESSING LAB • WAVEFORM COMPARISON"
+                    color: gameManager && gameManager.openingStage === 14 ? "#34D399" : "#38BDF8"
+                    font.pixelSize: 13
+                    font.bold: true
+                    font.family: "Consolas"
+                }
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: gameManager && gameManager.openingStage === 14 ? "STATION SURVIVORS & RECORDING SECURED" : "SYNCHRONIZED ALIEN CADENCE ISOLATED"
+                    color: "#F8FAFC"
+                    font.pixelSize: 22
+                    font.bold: true
+                    font.family: "Consolas"
+                }
+                Rectangle {
+                    width: parent.width
+                    height: 82
                     radius: 8
-                    color: "#065F46"
-                    border.color: "#34D399"
+                    color: "#0F172A"
+                    border.color: "#1E293B"
+                    Column {
+                        anchors.centerIn: parent
+                        width: parent.width - 24
+                        spacing: 6
+                        Text {
+                            text: "CH-1 (LAB UPS BENCH):      ~ ~ |~| ~ ~ |~| ~ ~   [14.2 Hz LOCKED]"
+                            color: "#93C5FD"
+                            font.pixelSize: 12
+                            font.family: "Consolas"
+                        }
+                        Text {
+                            text: "CH-2 (JADAVPUR RAILWAY):   ~ ~ |~| ~ ~ |~| ~ ~   [99.4% PHASE MATCH]"
+                            color: "#34D399"
+                            font.pixelSize: 12
+                            font.family: "Consolas"
+                        }
+                    }
+                }
+                Text {
+                    visible: gameManager && gameManager.openingStage === 14
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    horizontalAlignment: Text.AlignHCenter
+                    text: "Jadavpur University Gate 3 Shelter is sealed. Commuters and backup signal logs are safe, Prof. Sen & Gopal are coordinating campus shelter, and Kael-Vor's Ultimatum is verified."
+                    color: "#CBD5E1"
+                    font.pixelSize: 12
+                    font.family: "Consolas"
+                }
+                Rectangle {
+                    visible: gameManager && gameManager.openingStage === 14
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: parent.width
+                    height: 36
+                    radius: 6
+                    color: "#172554"
+                    border.color: "#60A5FA"
                     Text {
                         anchors.centerIn: parent
-                        text: "RETURN TO MAIN MENU"
-                        color: "#FFFFFF"
-                        font.pixelSize: 14
+                        text: "NEXT STORY CHAPTER: M03 - THE JADAVPUR RELIEF RUN"
+                        color: "#BFDBFE"
+                        font.pixelSize: 11
                         font.bold: true
                         font.family: "Consolas"
                     }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: gameManager.dismissLabCompletion()
+                }
+                Row {
+                    visible: gameManager && gameManager.openingStage === 14
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 14
+                    Rectangle {
+                        width: 210
+                        height: 42
+                        radius: 8
+                        color: "#065F46"
+                        border.color: "#34D399"
+                        Text {
+                            anchors.centerIn: parent
+                            text: "RETURN TO MAIN MENU"
+                            color: "#FFFFFF"
+                            font.pixelSize: 13
+                            font.bold: true
+                            font.family: "Consolas"
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: gameManager.returnToMainMenu()
+                        }
+                    }
+                    Rectangle {
+                        width: 180
+                        height: 42
+                        radius: 8
+                        color: "#1E293B"
+                        border.color: "#64748B"
+                        Text {
+                            anchors.centerIn: parent
+                            text: "BEGIN M03"
+                            color: "#E2E8F0"
+                            font.pixelSize: 13
+                            font.bold: true
+                            font.family: "Consolas"
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                gameManager.dismissM02Completion()
+                                missionSystem.skipSequencePhase()
+                            }
+                        }
                     }
                 }
             }
@@ -5523,6 +6224,60 @@ Window {
         z: 54
         isGameplayVisible: root.isGameplayVisible && !root.carViewerMode && !root.galleryMode && !root.isCutsceneActive
         onFootMode: root.onFootMode
+    }
+
+    Rectangle {
+        id: finalBossHud
+        z: 110
+        anchors.fill: parent
+        visible: gameManager && gameManager.finalBossEncounterActive
+        color: "transparent"
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: "#a6000710" }
+            GradientStop { position: 0.2; color: "#00000710" }
+            GradientStop { position: 0.78; color: "#00000710" }
+            GradientStop { position: 1.0; color: "#a6000710" }
+        }
+
+        Text {
+            anchors.top: parent.top
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.topMargin: 34
+            text: "THE LAST ROAD OUT — FINAL ENCOUNTER"
+            color: "#f8fafc"
+            font.pixelSize: 22
+            font.bold: true
+            font.letterSpacing: 3
+            font.family: "Consolas"
+        }
+        Text {
+            anchors.bottom: parent.bottom
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottomMargin: 72
+            width: Math.min(parent.width - 100, 860)
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            text: !gameManager ? "" : (gameManager.finalBossPhase === 0 ? "KAEL-VOR blocks the 8B evacuation breach. The survivors are trapped behind him."
+                  : gameManager.finalBossPhase === 1 ? "Kael-Vor charges. Mira moves the convoy while the students hold the corridor."
+                  : gameManager.finalBossPhase === 2 ? "The signal answers: Vajra arrives and steps between Kael-Vor and the evacuees."
+                  : gameManager.finalBossPhase === 3 ? "The commanders fight. Each strike shakes the broken road as the convoy keeps moving."
+                  : gameManager.finalBossPhase === 4 ? "Kael-Vor throws Vajra back. Sen keeps the counter-frequency alive."
+                  : gameManager.finalBossPhase === 5 ? "The students hold the signal. Vajra rises and turns Kael-Vor away from the breach."
+                  : gameManager.finalBossPhase === 6 ? "Vajra breaks Kael-Vor's armor and severs his command link."
+                  : gameManager.finalBossPhase === 7 ? "Kael-Vor's homeworld fractures as the Armada loses its command signal."
+                  : "Kael-Vor falls. The fleet withdraws; the survivors reach the breach.")
+            color: "#e2e8f0"
+            font.pixelSize: 16
+            font.family: "Consolas"
+        }
+        Button {
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.rightMargin: 28
+            anchors.bottomMargin: 22
+            text: "SKIP FIGHT"
+            onClicked: gameManager.skipFinalBossEncounter()
+        }
     }
 
     // Main Menu, Story/Explore Submenus, Story Slides, Incident Cinematic, Briefing, Pause & Settings

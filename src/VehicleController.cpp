@@ -1480,6 +1480,26 @@ void VehicleController::repairVehicle() {
     qInfo() << "[VehicleRepair] Sandbox repair complete: HP=100.0% | Zones=(F:0 R:0 L:0 R:0)";
 }
 
+float VehicleController::repairByPercent(float percentage) {
+    const float requested = clampF(percentage, 0.0f, 100.0f);
+    const float restored = std::min(requested, 100.0f - m_health);
+    if (restored <= 0.0f) return 0.0f;
+
+    m_health += restored;
+    // Keep visual and handling damage consistent with the health repair while
+    // retaining the consequences of a hard hit.
+    const float zoneRepair = restored * 0.25f;
+    for (float &zone : m_zoneDamage) {
+        zone = std::max(0.0f, zone - zoneRepair);
+    }
+    m_vignetteFlash = std::max(0.0f, m_vignetteFlash - restored * 0.01f);
+    emit audioEventRequested(QStringLiteral("purchase_success"), 0.55f);
+    emit crashStateChanged();
+    emit drivetrainChanged();
+    qInfo() << "[VehicleRepair] Field repair restored" << restored << "HP.";
+    return restored;
+}
+
 void VehicleController::teleportToPose(float x, float y, float z, float yawDeg) {
     m_x = x;
     m_y = y;

@@ -56,6 +56,7 @@ public:
         bool visible = true;
         bool isInjured = false;
         bool eligibleForBoarding = true;
+        bool countedForRescue = false;
 
         NpcState state = Waiting;
         int seatIndex = -1; // 0..3 when Seated/Boarding/Alighting
@@ -106,6 +107,7 @@ public:
     int passengerCount() const;
     int availableSeats() const { return std::max(0, 4 - passengerCount()); }
     int rescuedCount() const { return m_rescuedCount; }
+    Q_INVOKABLE int safeAssemblyCount() const;
 
     QVariantList worldNpcs() const { return m_worldNpcList; }
     QVariantList seatedPassengers() const { return m_seatedList; }
@@ -116,6 +118,7 @@ public:
     Q_INVOKABLE bool spawnNpc(const QString &id, const QString &name, const QString &role,
                               float worldX, float worldZ, const QColor &shirtColor,
                               bool injured = false, bool eligibleBoard = true);
+    void setTaskActivity(const QString &id, const QString &label);
     NpcEntity *findNpc(const QString &id);
     const NpcEntity *findNpc(const QString &id) const;
 

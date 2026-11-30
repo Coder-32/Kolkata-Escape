@@ -214,7 +214,7 @@ private:
     float m_camPitch = -14.0f;
     float m_camX = -138.4f, m_camY = 2.0f, m_camZ = -170.0f;
     float m_camFov = 68.0f;
-    float m_mouseSens = 0.22f;
+    float m_mouseSens = 0.20f;
     float m_camBlendAlpha = 1.0f;
     QVector3D m_camBlendStartPos;
     float m_camBlendStartYaw = 0.0f;

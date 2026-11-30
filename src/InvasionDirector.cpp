@@ -244,6 +244,8 @@ void InvasionDirector::tick(float dt, const QVector3D &camPos, const QVector3D &
         m_audioQueue[i].remainingSec -= cdt;
         if (m_audioQueue[i].remainingSec <= 0.0f) {
             qInfo() << "[AudioHook] Triggered" << m_audioQueue[i].cueName << "dist=" << m_audioQueue[i].distM << "m";
+            const float vol = std::clamp(1.0f - (m_audioQueue[i].distM / 3000.0f), 0.2f, 1.0f);
+            emit audioCueRequested(m_audioQueue[i].cueName, vol);
             m_audioQueue.erase(m_audioQueue.begin() + static_cast<ptrdiff_t>(i));
         } else {
             ++i;

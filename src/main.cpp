@@ -34,6 +34,7 @@
 #include "NpcSystem.h"
 #include "NpcTaskSystem.h"
 #include "RoadObstacleSystem.h"
+#include "AudioManager.h"
 #include <QElapsedTimer>
 #include <cmath>
 #ifdef ENABLE_RACE_MODE
@@ -187,7 +188,17 @@ int main(int argc, char *argv[]) {
     IncidentPlayer incidentPlayer;
     incidentPlayer.initialize();
     incidentPlayer.loadTimeline(QStringLiteral(KOLKATA_DATA_DIR "/incident_timeline.json"));
-    incidentPlayer.validateCache();
+
+    AudioManager audioManager;
+    audioManager.initialize(&gameManager, &vehicleCtrl);
+    audioManager.hookCheckpointSystem(&checkpointSystem);
+    audioManager.hookMissionSystem(&missionSystem);
+    audioManager.hookRailwaySystem(&railwaySystem);
+    audioManager.hookInvasionDirector(&invasionDirector);
+    audioManager.hookStorySlidePlayer(&slidePlayer);
+    audioManager.hookCinematicPlayer(&cinematicPlayer);
+    audioManager.hookIncidentPlayer(&incidentPlayer);
+    audioManager.hookDialogueSystem(&dialogueSystem);
 
     bool pendingForceRebake = false;
     QObject::connect(&gameManager, &GameManager::newIntroRequested, &gameManager, [&](bool forceRebake) {
@@ -246,10 +257,14 @@ int main(int argc, char *argv[]) {
 
     QObject::connect(&missionSystem, &MissionSystem::missionChanged, &gameManager, &GameManager::autosaveCheckpoint);
 
-    vehicleCtrl.runDebugCollisionTest();
-    vehicleCtrl.runCameraTest(20.0f);
-    vehicleCtrl.runCockpitCameraTest();
-    vehicleCtrl.runElevationFlyoverTest();
+    if (app.arguments().contains(QStringLiteral("--test-vehicle")) ||
+        app.arguments().contains(QStringLiteral("--test-elevation")) ||
+        app.arguments().contains(QStringLiteral("--run-all-tests"))) {
+        vehicleCtrl.runDebugCollisionTest();
+        vehicleCtrl.runCameraTest(20.0f);
+        vehicleCtrl.runCockpitCameraTest();
+        vehicleCtrl.runElevationFlyoverTest();
+    }
     vehicleCtrl.repairVehicle();
     vehicleCtrl.resetToRoad();
 
@@ -290,6 +305,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("npcSystem", &npcSystem);
     engine.rootContext()->setContextProperty("npcTaskSystem", &npcTaskSystem);
     engine.rootContext()->setContextProperty("roadObstacles", &roadObstacles);
+    engine.rootContext()->setContextProperty("audioManager", &audioManager);
 #ifdef ENABLE_RACE_MODE
     race::RaceManager raceManager;
     raceManager.initialize(&loader, &streetFurniture);

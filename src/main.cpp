@@ -235,6 +235,7 @@ int main(int argc, char *argv[]) {
   audioManager.hookCinematicPlayer(&cinematicPlayer);
   audioManager.hookIncidentPlayer(&incidentPlayer);
   audioManager.hookDialogueSystem(&dialogueSystem);
+  audioManager.hookRoadObstacleSystem(&roadObstacles);
 
   QObject::connect(&gameManager, &GameManager::storyDeckRequested, &gameManager,
                    [&](const QString &deckId) {
@@ -384,6 +385,11 @@ int main(int argc, char *argv[]) {
 #ifdef ENABLE_RACE_MODE
   race::RaceManager raceManager;
   raceManager.initialize(&loader, &streetFurniture);
+  audioManager.setRaceActive(raceManager.active());
+  QObject::connect(&raceManager, &race::RaceManager::stateChanged, &audioManager,
+                   [&audioManager, &raceManager]() {
+                     audioManager.setRaceActive(raceManager.active());
+                   });
   engine.rootContext()->setContextProperty("raceManager", &raceManager);
   engine.rootContext()->setContextProperty(
       "raceModeQmlUrl",
@@ -2789,6 +2795,102 @@ int main(int argc, char *argv[]) {
 
       gameManager.returnToMainMenu();
       qInfo() << "=== [StoryPart3Suite] ALL PASSED=" << ok << " ===";
+      QCoreApplication::exit(ok ? 0 : 1);
+    });
+  }
+
+  if (app.arguments().contains(QStringLiteral("--test-audio-isolation"))) {
+    QTimer::singleShot(900, [&]() {
+      qInfo() << "=== [AudioIsolationSuite] Verifying Story vs ExploreMap vs RaceMode ===";
+      bool ok = true;
+
+      // 1. Main Menu uses PR #2 music_menu (menu-music.mp3)
+      const bool menuOk = !audioManager.isRaceActive() &&
+                          (audioManager.currentMusic() == QStringLiteral("music_menu")) &&
+                          audioManager.isStoryAudioActive();
+      qInfo() << "[Audio 1: MainMenu] raceActive=" << audioManager.isRaceActive()
+              << "music=" << audioManager.currentMusic()
+              << "storyActive=" << audioManager.isStoryAudioActive()
+              << "PASS=" << menuOk;
+      ok = ok && menuOk;
+
+      // 2. Story Mode: Intro -> Playing with vehicle audio
+      gameManager.startNewGame(1, GameManager::Normal);
+      QCoreApplication::processEvents();
+      const bool storyIntroOk = (gameManager.state() == GameManager::StoryIntro) &&
+                                (audioManager.currentAmbience() == QStringLiteral("ambient_city")) &&
+                                audioManager.currentMusic().isEmpty();
+      qInfo() << "[Audio 2a: StoryIntro] state=" << gameManager.state()
+              << "amb=" << audioManager.currentAmbience()
+              << "music=" << audioManager.currentMusic()
+              << "storyAudio=" << audioManager.isStoryAudioActive()
+              << "PASS=" << storyIntroOk;
+      gameManager.skipPhoneCallAndAdvance();
+      incidentPlayer.stop();
+      gameManager.onSkyFractureFinished();
+      gameManager.skipPhoneCallAndAdvance();
+      vehicleCtrl.setDriverSeated(true);
+      audioManager.updateVehicleAudio(0.016f);
+      const bool storyPlayOk = (gameManager.state() == GameManager::Playing) &&
+                               gameManager.storyActive() &&
+                               (audioManager.currentMusic() == QStringLiteral("music_gameplay")) &&
+                               (audioManager.currentAmbience() == QStringLiteral("ambient_city")) &&
+                               audioManager.isStoryVehicleAudioActive() &&
+                               !audioManager.isLegacyVehicleAudioActive();
+      qInfo() << "[Audio 2: StoryMode] introOk=" << storyIntroOk
+              << "playOk=" << storyPlayOk
+              << "music=" << audioManager.currentMusic()
+              << "amb=" << audioManager.currentAmbience()
+              << "vehStory=" << audioManager.isStoryVehicleAudioActive()
+              << "PASS=" << (storyIntroOk && storyPlayOk);
+      ok = ok && storyIntroOk && storyPlayOk;
+
+      // 3. Explore Map Mode: must have ZERO audio integrated (including pause/crashes)
+      gameManager.startExploreMap(QStringLiteral("ju_gate"));
+      vehicleCtrl.setDriverSeated(true);
+      audioManager.updateVehicleAudio(0.016f);
+      audioManager.onAudioEventRequested(QStringLiteral("crash_building"), 1.0f);
+      audioManager.playMenuSound(QStringLiteral("menu_select"));
+      gameManager.pauseGame();
+      audioManager.playMenuSound(QStringLiteral("menu_select"));
+      const bool exploreOk = (gameManager.state() == GameManager::Paused) &&
+                             !gameManager.storyActive() &&
+                             audioManager.currentMusic().isEmpty() &&
+                             audioManager.currentAmbience().isEmpty() &&
+                             !audioManager.isStoryAudioActive() &&
+                             !audioManager.isStoryVehicleAudioActive() &&
+                             !audioManager.isLegacyVehicleAudioActive();
+      qInfo() << "[Audio 3: ExploreMap] music=" << audioManager.currentMusic()
+              << "amb=" << audioManager.currentAmbience()
+              << "storyAudio=" << audioManager.isStoryAudioActive()
+              << "vehStory=" << audioManager.isStoryVehicleAudioActive()
+              << "PASS=" << exploreOk;
+      ok = ok && exploreOk;
+
+      // 4. Race Mode: isolated on legacy WAV pipeline, ZERO Story MP3 audio
+      gameManager.returnToMainMenu();
+#ifdef ENABLE_RACE_MODE
+      raceManager.openSetup();
+      const bool raceSetupOk = audioManager.isRaceActive() && !audioManager.isStoryAudioActive();
+      raceManager.selectPreset(QStringLiteral("south_city"));
+      raceManager.startRace();
+      for (int i = 0; i < 210; ++i) raceManager.tick(0.016f);
+      const bool racePlayOk = audioManager.isRaceActive() &&
+                              (audioManager.currentMusic() == QStringLiteral("music_race")) &&
+                              audioManager.isLegacyVehicleAudioActive() &&
+                              !audioManager.isStoryAudioActive();
+      raceManager.exitToMainMenu();
+      const bool raceExitOk = !audioManager.isRaceActive() &&
+                              !audioManager.isLegacyVehicleAudioActive() &&
+                              (audioManager.currentMusic() == QStringLiteral("music_menu"));
+      qInfo() << "[Audio 4: RaceMode] setupOk=" << raceSetupOk
+              << "playOk=" << racePlayOk
+              << "exitOk=" << raceExitOk
+              << "PASS=" << (raceSetupOk && racePlayOk && raceExitOk);
+      ok = ok && raceSetupOk && racePlayOk && raceExitOk;
+#endif
+
+      qInfo() << "=== [AudioIsolationSuite] ALL PASSED=" << ok << " ===";
       QCoreApplication::exit(ok ? 0 : 1);
     });
   }

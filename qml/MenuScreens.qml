@@ -321,7 +321,7 @@ Item {
                             }
                         }
                         onClicked: {
-                            menuRoot.gameMgr.emitMenuSound("menu_select")
+                            menuRoot.gameMgr.emitMenuSound("menu_item")
                             if (modelData.id === "story") menuRoot.subScreen = "story"
                             else if (modelData.id === "explore") menuRoot.subScreen = "explore"
                             else if (modelData.id === "race" && menuRoot.raceEnabled) raceManager.openSetup()
@@ -455,7 +455,7 @@ Item {
                             cursorShape: modelData.exists ? Qt.PointingHandCursor : Qt.ArrowCursor
                             onEntered: if (modelData.exists && menuRoot.gameMgr) menuRoot.gameMgr.emitMenuSound("menu_move")
                             onClicked: {
-                                menuRoot.gameMgr.emitMenuSound("menu_select")
+                                menuRoot.gameMgr.emitMenuSound("menu_item")
                                 menuRoot.gameMgr.continueSlot(modelData.slot)
                             }
                         }
@@ -467,7 +467,7 @@ Item {
                     MenuBtn {
                         text: "New Game"
                         onClicked: {
-                            menuRoot.gameMgr.emitMenuSound("menu_select")
+                            menuRoot.gameMgr.emitMenuSound("menu_item")
                             menuRoot.showOverwriteConfirm = false
                             menuRoot.subScreen = "new_slot"
                         }
@@ -520,7 +520,7 @@ Item {
                             cursorShape: Qt.PointingHandCursor
                             onEntered: if (menuRoot.gameMgr) menuRoot.gameMgr.emitMenuSound("menu_move")
                             onClicked: {
-                                menuRoot.gameMgr.emitMenuSound("menu_select")
+                                menuRoot.gameMgr.emitMenuSound("menu_item")
                                 menuRoot.pendingSlot = modelData.slot
                                 if (modelData.exists) {
                                     menuRoot.showOverwriteConfirm = true
@@ -620,7 +620,7 @@ Item {
                             cursorShape: Qt.PointingHandCursor
                             onEntered: if (menuRoot.gameMgr) menuRoot.gameMgr.emitMenuSound("menu_move")
                             onClicked: {
-                                menuRoot.gameMgr.emitMenuSound("menu_select")
+                                menuRoot.gameMgr.emitMenuSound("menu_item")
                                 menuRoot.subScreen = "main"
                                 menuRoot.gameMgr.startNewGame(menuRoot.pendingSlot, modelData.id)
                             }

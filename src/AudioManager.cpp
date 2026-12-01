@@ -90,7 +90,8 @@ AudioManager::~AudioManager() {
 QString AudioManager::mapLogicalSound(const QString &name) const {
     // Music
     if (name == QLatin1String("music_menu")) return QStringLiteral("menu-music");
-    if (name == QLatin1String("music_gameplay") || name == QLatin1String("music_race")) return QStringLiteral("driving-music");
+    if (name == QLatin1String("music_gameplay")) return QStringLiteral("driving-music");
+    if (name == QLatin1String("music_race")) return QStringLiteral("race-music");
     if (name == QLatin1String("music_win") || name == QLatin1String("all_laps_cleared")) return QStringLiteral("all-laps-cleared-or-won-the-game");
 
     // Ambience
@@ -522,6 +523,10 @@ void AudioManager::onGameStateChanged() {
         break;
 
     case GameManager::ExploreMap:
+        playMusic(QStringLiteral("music_gameplay"));
+        stopAmbience();
+        break;
+
     case GameManager::Playing:
         playMusic(QStringLiteral("music_gameplay"));
         playAmbience(QStringLiteral("ambient_city"));
@@ -592,7 +597,7 @@ void AudioManager::updateVehicleAudio(float dt) {
     const float throttle = m_vehicle->inputThrottle();
     const bool isBraking = m_vehicle->isBraking();
     const bool isHandbrake = m_vehicle->keyHandbrake();
-    const bool isHorn = m_vehicle->keyHorn();
+    const bool isHorn = (st == GameManager::Playing) && m_vehicle->keyHorn();
     const int gear = m_vehicle->gear();
 
     if (gear != m_lastGear && speedKmh > 5.0f) {
@@ -626,10 +631,6 @@ void AudioManager::updateCustomEngineAudio(float dt, float rpm, float speedKmh, 
 
 void AudioManager::updateAmbientSoundscape(float dt) {
     Q_UNUSED(dt);
-    if (m_muted || m_sfxVolume <= 0 || m_masterVolume <= 0) return;
-    if (m_ambiencePlayer && m_ambiencePlayer->playbackState() != QMediaPlayer::PlayingState) {
-        playAmbience(QStringLiteral("ambient_city"));
-    }
 }
 
 void AudioManager::updateEngineLayers(float rpm, float speedKmh, float throttle, bool isBraking, bool isSkid, bool isHorn) {

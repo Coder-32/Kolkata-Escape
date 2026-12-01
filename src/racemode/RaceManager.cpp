@@ -385,16 +385,15 @@ void RaceManager::tick(float dt) {
     m_prevP2Nitro = p2Nitro;
 
     if (AudioManager::instance()) {
-        const float maxRpm = std::max(m_p1->rpm(), m_p2->rpm());
         const float maxSpd = std::max(std::abs(m_p1->speedKmh()), std::abs(m_p2->speedKmh()));
-        const float maxThrottle = std::max(in0.throttle ? 1.0f : 0.0f, in1.throttle ? 1.0f : 0.0f);
         const bool braking = in0.brake || in1.brake;
         const bool handbrake = in0.handbrake || in1.handbrake;
         const bool isSkid = handbrake || (braking && maxSpd > 35.0f) || m_p1->isDrifting() || m_p2->isDrifting();
-        AudioManager::instance()->updateCustomEngineAudio(clampedDt, maxRpm, maxSpd, maxThrottle, braking, isSkid, false);
-        if (m_state == StateRacing) {
-            AudioManager::instance()->updateAmbientSoundscape(clampedDt);
-        }
+        AudioManager::instance()->updateRaceCarsAudio(
+            clampedDt,
+            m_p1->rpm(), std::abs(m_p1->speedKmh()), in0.throttle ? 1.0f : 0.0f,
+            m_p2->rpm(), std::abs(m_p2->speedKmh()), in1.throttle ? 1.0f : 0.0f,
+            isSkid);
     }
 
     if (!contacts.empty()) {

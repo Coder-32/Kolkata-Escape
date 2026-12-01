@@ -73,6 +73,8 @@ public:
     // Vehicle engine, tire skid, and horn updates
     void updateVehicleAudio(float dt);
     void updateCustomEngineAudio(float dt, float rpm, float speedKmh, float throttle, bool isBraking, bool isSkid, bool horn);
+    void updateRaceCarsAudio(float dt, float p1Rpm, float p1SpeedKmh, float p1Throttle,
+                             float p2Rpm, float p2SpeedKmh, float p2Throttle, bool isSkid);
     void updateAmbientSoundscape(float dt);
     void stopVehicleAudio();
 
@@ -97,6 +99,9 @@ private:
     QString mapLogicalSound(const QString &name) const;
     float effectiveMusicVol() const;
     float effectiveSfxVol() const;
+    void updateSingleCarLayers(QMediaPlayer *idlePlayer, QAudioOutput *idleOut,
+                               QMediaPlayer *racingPlayer, QAudioOutput *racingOut,
+                               float rpm, float speedKmh, float throttle, float masterSfx);
     void updateEngineLayers(float rpm, float speedKmh, float throttle, bool isBraking, bool isSkid, bool horn);
 
     static AudioManager *s_instance;
@@ -119,8 +124,15 @@ private:
     QAudioOutput *m_ambienceOutput = nullptr;
 
     // Dynamic vehicle layers (MP3-capable QMediaPlayer)
-    QMediaPlayer *m_enginePlayer = nullptr;
-    QAudioOutput *m_engineOutput = nullptr;
+    QMediaPlayer *m_car1IdlePlayer = nullptr;
+    QAudioOutput *m_car1IdleOutput = nullptr;
+    QMediaPlayer *m_car1RacingPlayer = nullptr;
+    QAudioOutput *m_car1RacingOutput = nullptr;
+
+    QMediaPlayer *m_car2IdlePlayer = nullptr;
+    QAudioOutput *m_car2IdleOutput = nullptr;
+    QMediaPlayer *m_car2RacingPlayer = nullptr;
+    QAudioOutput *m_car2RacingOutput = nullptr;
 
     QMediaPlayer *m_skidPlayer = nullptr;
     QAudioOutput *m_skidOutput = nullptr;

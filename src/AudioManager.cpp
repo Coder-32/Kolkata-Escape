@@ -48,12 +48,30 @@ AudioManager::AudioManager(QObject *parent)
     m_ambiencePlayer->setAudioOutput(m_ambienceOutput);
     m_ambiencePlayer->setLoops(QMediaPlayer::Infinite);
 
-    // Dynamic vehicle layers
-    m_engineOutput = new QAudioOutput(dev, this);
-    m_enginePlayer = new QMediaPlayer(this);
-    m_enginePlayer->setAudioOutput(m_engineOutput);
-    m_enginePlayer->setLoops(QMediaPlayer::Infinite);
-    m_enginePlayer->setSource(resolveAudioUrl(QStringLiteral("car-throttle")));
+    // Dynamic vehicle layers: Car 1 (used in Story, Explore, and Race P1) & Car 2 (Race P2)
+    m_car1IdleOutput = new QAudioOutput(dev, this);
+    m_car1IdlePlayer = new QMediaPlayer(this);
+    m_car1IdlePlayer->setAudioOutput(m_car1IdleOutput);
+    m_car1IdlePlayer->setLoops(QMediaPlayer::Infinite);
+    m_car1IdlePlayer->setSource(resolveAudioUrl(QStringLiteral("car-idle")));
+
+    m_car1RacingOutput = new QAudioOutput(dev, this);
+    m_car1RacingPlayer = new QMediaPlayer(this);
+    m_car1RacingPlayer->setAudioOutput(m_car1RacingOutput);
+    m_car1RacingPlayer->setLoops(QMediaPlayer::Infinite);
+    m_car1RacingPlayer->setSource(resolveAudioUrl(QStringLiteral("car-racing")));
+
+    m_car2IdleOutput = new QAudioOutput(dev, this);
+    m_car2IdlePlayer = new QMediaPlayer(this);
+    m_car2IdlePlayer->setAudioOutput(m_car2IdleOutput);
+    m_car2IdlePlayer->setLoops(QMediaPlayer::Infinite);
+    m_car2IdlePlayer->setSource(resolveAudioUrl(QStringLiteral("car-idle-2")));
+
+    m_car2RacingOutput = new QAudioOutput(dev, this);
+    m_car2RacingPlayer = new QMediaPlayer(this);
+    m_car2RacingPlayer->setAudioOutput(m_car2RacingOutput);
+    m_car2RacingPlayer->setLoops(QMediaPlayer::Infinite);
+    m_car2RacingPlayer->setSource(resolveAudioUrl(QStringLiteral("car-racing-2")));
 
     m_skidOutput = new QAudioOutput(dev, this);
     m_skidPlayer = new QMediaPlayer(this);
@@ -587,7 +605,7 @@ void AudioManager::onSoundCueRequested(const QString &cueName) {
 void AudioManager::updateVehicleAudio(float dt) {
     if (!m_vehicle || !m_gameMgr) return;
     const int st = m_gameMgr->state();
-    if (st != GameManager::Playing && st != GameManager::ExploreMap) {
+    if ((st != GameManager::Playing && st != GameManager::ExploreMap) || !m_vehicle->driverSeated()) {
         if (m_vehicleAudioStarted) stopVehicleAudio();
         return;
     }
@@ -629,8 +647,71 @@ void AudioManager::updateCustomEngineAudio(float dt, float rpm, float speedKmh, 
     updateEngineLayers(rpm, speedKmh, throttle, isBraking, isSkid, horn);
 }
 
+void AudioManager::updateRaceCarsAudio(float dt, float p1Rpm, float p1SpeedKmh, float p1Throttle,
+                                       float p2Rpm, float p2SpeedKmh, float p2Throttle, bool isSkid) {
+    Q_UNUSED(dt);
+    if (m_muted || m_sfxVolume <= 0 || m_masterVolume <= 0) {
+        stopVehicleAudio();
+        return;
+    }
+
+    const float masterSfx = effectiveSfxVol() * 0.50f;
+    updateSingleCarLayers(m_car1IdlePlayer, m_car1IdleOutput,
+                          m_car1RacingPlayer, m_car1RacingOutput,
+                          p1Rpm, p1SpeedKmh, p1Throttle, masterSfx);
+    updateSingleCarLayers(m_car2IdlePlayer, m_car2IdleOutput,
+                          m_car2RacingPlayer, m_car2RacingOutput,
+                          p2Rpm, p2SpeedKmh, p2Throttle, masterSfx);
+    m_vehicleAudioStarted = true;
+
+    if (m_skidPlayer && m_skidOutput) {
+        const float maxSpd = std::max(p1SpeedKmh, p2SpeedKmh);
+        if (isSkid) {
+            const float skidVol = std::clamp(maxSpd / 75.0f, 0.30f, 0.90f) * effectiveSfxVol() * 0.60f;
+            m_skidOutput->setVolume(skidVol);
+            if (m_skidPlayer->playbackState() != QMediaPlayer::PlayingState) {
+                m_skidPlayer->play();
+            }
+        } else {
+            if (m_skidPlayer->playbackState() == QMediaPlayer::PlayingState) {
+                m_skidPlayer->stop();
+            }
+        }
+    }
+}
+
 void AudioManager::updateAmbientSoundscape(float dt) {
     Q_UNUSED(dt);
+}
+
+void AudioManager::updateSingleCarLayers(QMediaPlayer *idlePlayer, QAudioOutput *idleOut,
+                                         QMediaPlayer *racingPlayer, QAudioOutput *racingOut,
+                                         float rpm, float speedKmh, float throttle, float masterSfx) {
+    const bool isMoving = (speedKmh >= 3.0f) || (throttle > 0.05f);
+    if (!isMoving) {
+        if (racingPlayer && racingPlayer->playbackState() == QMediaPlayer::PlayingState) {
+            racingPlayer->stop();
+        }
+        if (idlePlayer && idleOut) {
+            idleOut->setVolume(std::clamp(masterSfx * 0.70f, 0.05f, 0.85f));
+            if (idlePlayer->playbackState() != QMediaPlayer::PlayingState) {
+                idlePlayer->play();
+            }
+        }
+    } else {
+        if (idlePlayer && idlePlayer->playbackState() == QMediaPlayer::PlayingState) {
+            idlePlayer->stop();
+        }
+        if (racingPlayer && racingOut) {
+            const float rpmNorm = std::clamp((rpm - 900.0f) / 6700.0f, 0.0f, 1.0f);
+            const float loadFactor = 0.45f + 0.40f * std::clamp(throttle, 0.0f, 1.0f) + 0.25f * rpmNorm;
+            racingOut->setVolume(std::clamp(masterSfx * loadFactor, 0.05f, 0.90f));
+            racingPlayer->setPlaybackRate(0.78 + rpmNorm * 0.82);
+            if (racingPlayer->playbackState() != QMediaPlayer::PlayingState) {
+                racingPlayer->play();
+            }
+        }
+    }
 }
 
 void AudioManager::updateEngineLayers(float rpm, float speedKmh, float throttle, bool isBraking, bool isSkid, bool isHorn) {
@@ -641,17 +722,10 @@ void AudioManager::updateEngineLayers(float rpm, float speedKmh, float throttle,
     }
 
     const float masterSfx = effectiveSfxVol() * 0.60f;
-    const float rpmNorm = std::clamp((rpm - 900.0f) / 6700.0f, 0.0f, 1.0f);
-    const float loadFactor = 0.45f + 0.40f * std::clamp(throttle, 0.0f, 1.0f) + 0.25f * rpmNorm;
-
-    if (m_enginePlayer && m_engineOutput) {
-        m_engineOutput->setVolume(std::clamp(masterSfx * loadFactor, 0.05f, 0.90f));
-        m_enginePlayer->setPlaybackRate(0.72 + rpmNorm * 0.92);
-        if (!m_vehicleAudioStarted || m_enginePlayer->playbackState() != QMediaPlayer::PlayingState) {
-            m_enginePlayer->play();
-            m_vehicleAudioStarted = true;
-        }
-    }
+    updateSingleCarLayers(m_car1IdlePlayer, m_car1IdleOutput,
+                          m_car1RacingPlayer, m_car1RacingOutput,
+                          rpm, speedKmh, throttle, masterSfx);
+    m_vehicleAudioStarted = true;
 
     if (m_skidPlayer && m_skidOutput) {
         if (isSkid) {
@@ -682,7 +756,10 @@ void AudioManager::updateEngineLayers(float rpm, float speedKmh, float throttle,
 }
 
 void AudioManager::stopVehicleAudio() {
-    if (m_enginePlayer && m_enginePlayer->playbackState() == QMediaPlayer::PlayingState) m_enginePlayer->stop();
+    if (m_car1IdlePlayer && m_car1IdlePlayer->playbackState() == QMediaPlayer::PlayingState) m_car1IdlePlayer->stop();
+    if (m_car1RacingPlayer && m_car1RacingPlayer->playbackState() == QMediaPlayer::PlayingState) m_car1RacingPlayer->stop();
+    if (m_car2IdlePlayer && m_car2IdlePlayer->playbackState() == QMediaPlayer::PlayingState) m_car2IdlePlayer->stop();
+    if (m_car2RacingPlayer && m_car2RacingPlayer->playbackState() == QMediaPlayer::PlayingState) m_car2RacingPlayer->stop();
     if (m_skidPlayer && m_skidPlayer->playbackState() == QMediaPlayer::PlayingState) m_skidPlayer->stop();
     if (m_hornPlayer && m_hornPlayer->playbackState() == QMediaPlayer::PlayingState) m_hornPlayer->stop();
     m_vehicleAudioStarted = false;

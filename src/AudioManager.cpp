@@ -9,14 +9,16 @@
 #include "CinematicPlayer.h"
 #include "IncidentPlayer.h"
 #include "DialogueSystem.h"
+#include "RoadObstacleSystem.h"
 
+#include <QAudioDevice>
+#include <QAudioOutput>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
 #include <QFileInfo>
 #include <QMediaDevices>
-#include <QAudioDevice>
-#include <QSoundEffect>
+#include <QMediaPlayer>
 #include <algorithm>
 #include <cmath>
 
@@ -32,150 +34,149 @@ AudioManager::AudioManager(QObject *parent)
 
     const QAudioDevice dev = QMediaDevices::defaultAudioOutput();
     qInfo() << "[AudioManager] Audio output device:" << dev.description()
-            << "isNull:" << dev.isNull()
-            << "preferredRate:" << dev.preferredFormat().sampleRate()
-            << "preferredChannels:" << dev.preferredFormat().channelCount()
-            << "sampleFormat:" << dev.preferredFormat().sampleFormat();
+            << "isNull:" << dev.isNull();
 
-    m_musicPlayer = new QSoundEffect(this);
-    m_musicPlayer->setLoopCount(QSoundEffect::Infinite);
+    // Music player (MP3 + WAV)
+    m_musicOutput = new QAudioOutput(dev, this);
+    m_musicPlayer = new QMediaPlayer(this);
+    m_musicPlayer->setAudioOutput(m_musicOutput);
+    m_musicPlayer->setLoops(QMediaPlayer::Infinite);
 
-    m_ambiencePlayer = new QSoundEffect(this);
-    m_ambiencePlayer->setLoopCount(QSoundEffect::Infinite);
+    // Ambience player (MP3 + WAV)
+    m_ambienceOutput = new QAudioOutput(dev, this);
+    m_ambiencePlayer = new QMediaPlayer(this);
+    m_ambiencePlayer->setAudioOutput(m_ambienceOutput);
+    m_ambiencePlayer->setLoops(QMediaPlayer::Infinite);
 
-    // Initialize engine loops
-    m_engineIdle = new QSoundEffect(this);
-    m_engineIdle->setLoopCount(QSoundEffect::Infinite);
-    m_engineIdle->setSource(resolveAudioUrl(QStringLiteral("engine_idle")));
+    // Dynamic vehicle layers
+    m_engineOutput = new QAudioOutput(dev, this);
+    m_enginePlayer = new QMediaPlayer(this);
+    m_enginePlayer->setAudioOutput(m_engineOutput);
+    m_enginePlayer->setLoops(QMediaPlayer::Infinite);
+    m_enginePlayer->setSource(resolveAudioUrl(QStringLiteral("car-throttle")));
 
-    m_engineLow = new QSoundEffect(this);
-    m_engineLow->setLoopCount(QSoundEffect::Infinite);
-    m_engineLow->setSource(resolveAudioUrl(QStringLiteral("engine_low")));
+    m_skidOutput = new QAudioOutput(dev, this);
+    m_skidPlayer = new QMediaPlayer(this);
+    m_skidPlayer->setAudioOutput(m_skidOutput);
+    m_skidPlayer->setLoops(QMediaPlayer::Infinite);
+    m_skidPlayer->setSource(resolveAudioUrl(QStringLiteral("drift")));
 
-    m_engineMid = new QSoundEffect(this);
-    m_engineMid->setLoopCount(QSoundEffect::Infinite);
-    m_engineMid->setSource(resolveAudioUrl(QStringLiteral("engine_mid")));
+    m_hornOutput = new QAudioOutput(dev, this);
+    m_hornPlayer = new QMediaPlayer(this);
+    m_hornPlayer->setAudioOutput(m_hornOutput);
+    m_hornPlayer->setLoops(QMediaPlayer::Infinite);
+    m_hornPlayer->setSource(resolveAudioUrl(QStringLiteral("horn")));
 
-    m_engineHigh = new QSoundEffect(this);
-    m_engineHigh->setLoopCount(QSoundEffect::Infinite);
-    m_engineHigh->setSource(resolveAudioUrl(QStringLiteral("engine_high")));
-
-    m_skidPlayer = new QSoundEffect(this);
-    m_skidPlayer->setLoopCount(QSoundEffect::Infinite);
-    m_skidPlayer->setSource(resolveAudioUrl(QStringLiteral("tire_skid")));
-
-    m_hornPlayer = new QSoundEffect(this);
-    m_hornPlayer->setLoopCount(QSoundEffect::Infinite);
-    m_hornPlayer->setSource(resolveAudioUrl(QStringLiteral("car_horn")));
-
-    preloadSounds();
+    // Shared 16-channel polyphonic SFX pool
+    constexpr int kPoolSize = 16;
+    m_sfxPool.resize(kPoolSize);
+    for (int i = 0; i < kPoolSize; ++i) {
+        m_sfxPool[i].output = new QAudioOutput(dev, this);
+        m_sfxPool[i].player = new QMediaPlayer(this);
+        m_sfxPool[i].player->setAudioOutput(m_sfxPool[i].output);
+    }
 }
 
 AudioManager::~AudioManager() {
     stopMusic();
     stopAmbience();
     stopVehicleAudio();
+    for (auto &ch : m_sfxPool) {
+        if (ch.player) ch.player->stop();
+    }
     if (s_instance == this) s_instance = nullptr;
 }
 
-QUrl AudioManager::resolveAudioUrl(const QString &filename) const {
-    QString name = filename;
-    if (!name.endsWith(QLatin1String(".wav"), Qt::CaseInsensitive)) {
-        name += QLatin1String(".wav");
+QString AudioManager::mapLogicalSound(const QString &name) const {
+    // Music
+    if (name == QLatin1String("music_menu")) return QStringLiteral("menu-music");
+    if (name == QLatin1String("music_gameplay") || name == QLatin1String("music_race")) return QStringLiteral("driving-music");
+    if (name == QLatin1String("music_win") || name == QLatin1String("all_laps_cleared")) return QStringLiteral("all-laps-cleared-or-won-the-game");
+
+    // Ambience
+    if (name == QLatin1String("ambient_city")) return QStringLiteral("traffic-sounds");
+    if (name == QLatin1String("ambient_intro")) return QStringLiteral("alien-spaceship");
+
+    // Menu & UI
+    if (name == QLatin1String("menu_move") || name == QLatin1String("menu_slider")) return QStringLiteral("select");
+    if (name == QLatin1String("menu_select") || name == QLatin1String("menu_click") || name == QLatin1String("button_click")) return QStringLiteral("select-button");
+    if (name == QLatin1String("menu_item")) return QStringLiteral("select-item");
+
+    // Vehicle
+    if (name == QLatin1String("car_horn")) return QStringLiteral("horn");
+    if (name == QLatin1String("tire_skid")) return QStringLiteral("drift");
+
+    // Collisions
+    if (name == QLatin1String("crash_building") || name == QLatin1String("crash_tree") || name == QLatin1String("crash_landing")) {
+        return QStringLiteral("car-crash-or-collision");
+    }
+    if (name == QLatin1String("crash_traffic")) {
+        return QStringLiteral("car-collision");
+    }
+    if (name == QLatin1String("crash_lamppost") || name == QLatin1String("crash_prop") || name == QLatin1String("crash_scrape")) {
+        return QStringLiteral("car-collision-when-hit");
+    }
+
+    // Checkpoints, Laps, Coins & Victory
+    if (name == QLatin1String("checkpoint") || name == QLatin1String("coin_pickup")) {
+        return QStringLiteral("coin-collision");
+    }
+    if (name == QLatin1String("lap_complete") || name == QLatin1String("sfx_step_complete") ||
+        name == QLatin1String("sfx_pickup_arrived") || name == QLatin1String("purchase_success")) {
+        return QStringLiteral("win-music");
+    }
+    if (name == QLatin1String("race_finish") || name == QLatin1String("game_win")) {
+        return QStringLiteral("all-laps-cleared-or-won-the-game");
+    }
+
+    // Alien Spaceship & Story FX
+    if (name == QLatin1String("alien_spaceship") || name == QLatin1String("portal_open") || name == QLatin1String("ship_pass")) {
+        return QStringLiteral("alien-spaceship");
+    }
+
+    return name;
+}
+
+QUrl AudioManager::resolveAudioUrl(const QString &logicalName) const {
+    const QString mapped = mapLogicalSound(logicalName);
+
+    QStringList namesToTry;
+    if (mapped.endsWith(QLatin1String(".mp3"), Qt::CaseInsensitive) ||
+        mapped.endsWith(QLatin1String(".wav"), Qt::CaseInsensitive)) {
+        namesToTry << mapped;
+    } else {
+        namesToTry << (mapped + QLatin1String(".mp3"))
+                   << (mapped + QLatin1String(".wav"));
     }
 
     const QString appDir = QCoreApplication::applicationDirPath();
-    const QStringList candidatePaths = {
-        QStringLiteral("assets/audio/") + name,
-        appDir + QStringLiteral("/assets/audio/") + name,
-        appDir + QStringLiteral("/../assets/audio/") + name,
-        appDir + QStringLiteral("/../../assets/audio/") + name,
+    for (const QString &fname : namesToTry) {
+        const QStringList candidatePaths = {
+            QStringLiteral("assets/audio/") + fname,
+            appDir + QStringLiteral("/assets/audio/") + fname,
+            appDir + QStringLiteral("/../assets/audio/") + fname,
+            appDir + QStringLiteral("/../../assets/audio/") + fname,
 #ifdef KOLKATA_ASSETS_DIR
-        QStringLiteral(KOLKATA_ASSETS_DIR "/audio/") + name,
+            QStringLiteral(KOLKATA_ASSETS_DIR "/audio/") + fname,
 #endif
 #ifdef KOLKATA_DATA_DIR
-        QStringLiteral(KOLKATA_DATA_DIR "/../assets/audio/") + name,
+            QStringLiteral(KOLKATA_DATA_DIR "/../assets/audio/") + fname,
 #endif
-    };
+        };
 
-    for (const QString &cand : candidatePaths) {
-        if (QFileInfo::exists(cand)) {
-            return QUrl::fromLocalFile(QFileInfo(cand).absoluteFilePath());
-        }
-    }
-
-    const QString qrcPath = QStringLiteral("qrc:/assets/audio/") + name;
-    return QUrl(qrcPath);
-}
-
-QString AudioManager::resolveVariation(const QString &baseName) const {
-    static const QMap<QString, QStringList> variations = {
-        { QStringLiteral("car_horn"), { QStringLiteral("car_horn"), QStringLiteral("car_horn_1"), QStringLiteral("car_horn_2"), QStringLiteral("car_horn_3") } },
-        { QStringLiteral("crash_traffic"), { QStringLiteral("crash_traffic"), QStringLiteral("crash_traffic_1"), QStringLiteral("crash_traffic_2") } },
-        { QStringLiteral("crash_scrape"), { QStringLiteral("crash_scrape"), QStringLiteral("crash_scrape_1"), QStringLiteral("crash_scrape_2") } },
-        { QStringLiteral("gear_shift"), { QStringLiteral("gear_shift"), QStringLiteral("gear_shift_1"), QStringLiteral("gear_shift_2") } },
-        { QStringLiteral("checkpoint"), { QStringLiteral("checkpoint"), QStringLiteral("checkpoint_1") } },
-    };
-
-    auto it = variations.find(baseName);
-    if (it != variations.end() && !it.value().isEmpty()) {
-        int idx = rand() % it.value().size();
-        return it.value()[idx];
-    }
-    return baseName;
-}
-
-void AudioManager::preloadSounds() {
-    // Fast startup: only preload immediate UI/Menu sound effects
-    const QStringList immediateSounds = {
-        QStringLiteral("menu_move"),
-        QStringLiteral("menu_select"),
-        QStringLiteral("menu_back"),
-        QStringLiteral("menu_slider"),
-        QStringLiteral("game_pause"),
-        QStringLiteral("game_resume"),
-    };
-
-    for (const QString &snd : immediateSounds) {
-        getOrCreateSound(snd);
-    }
-}
-
-QSoundEffect *AudioManager::getOrCreateSound(const QString &name) {
-    auto it = m_soundPools.find(name);
-    if (it != m_soundPools.end() && !it.value().isEmpty()) {
-        auto &pool = it.value();
-        for (auto *eff : pool) {
-            if (!eff->isPlaying()) {
-                return eff;
+        for (const QString &cand : candidatePaths) {
+            if (QFileInfo::exists(cand)) {
+                return QUrl::fromLocalFile(QFileInfo(cand).absoluteFilePath());
             }
         }
-        if (pool.size() < 3) {
-            auto *extra = new QSoundEffect(this);
-            extra->setSource(resolveAudioUrl(name));
-            pool.append(extra);
-            return extra;
-        }
-        int &idx = m_soundPoolIndices[name];
-        QSoundEffect *eff = pool[idx];
-        idx = (idx + 1) % pool.size();
-        return eff;
     }
 
-    QUrl url = resolveAudioUrl(name);
-    QVector<QSoundEffect*> pool;
-    auto *eff = new QSoundEffect(this);
-    eff->setSource(url);
-    pool.append(eff);
-
-    m_soundPools.insert(name, pool);
-    m_soundPoolIndices.insert(name, 0);
-    return eff;
+    return QUrl(QStringLiteral("qrc:/assets/audio/") + namesToTry.first());
 }
 
 float AudioManager::effectiveMusicVol() const {
     if (m_muted) return 0.0f;
-    return (m_masterVolume / 100.0f) * (m_musicVolume / 100.0f) * 0.75f;
+    return (m_masterVolume / 100.0f) * (m_musicVolume / 100.0f) * 0.65f;
 }
 
 float AudioManager::effectiveSfxVol() const {
@@ -199,6 +200,43 @@ void AudioManager::initialize(GameManager *gameMgr, VehicleController *vehicle) 
         });
         connect(m_gameMgr, &GameManager::stateChanged, this, &AudioManager::onGameStateChanged);
         connect(m_gameMgr, &GameManager::menuSoundRequested, this, &AudioManager::onMenuSoundRequested);
+        connect(m_gameMgr, &GameManager::phaseBSkyFractureRequested, this, [this]() {
+            playSound(QStringLiteral("alien-spaceship"), 1.0f);
+            playSound(QStringLiteral("tremor"), 0.9f);
+        });
+        connect(m_gameMgr, &GameManager::openingStageChanged, this, [this]() {
+            if (!m_gameMgr) return;
+            const bool phoneNow = m_gameMgr->phoneCallActive();
+            if (phoneNow && !m_lastPhoneActive) {
+                playSound(QStringLiteral("phone_ring"), 0.85f);
+            }
+            m_lastPhoneActive = phoneNow;
+
+            const int st = m_gameMgr->openingStage();
+            if (st == GameManager::StageM02KaelVorBroadcast) {
+                playSound(QStringLiteral("alien-spaceship"), 1.0f);
+            } else if (st == GameManager::StageM01Complete || st == GameManager::StageM02Complete) {
+                playSound(QStringLiteral("win-music"), 1.0f);
+            }
+        });
+        connect(m_gameMgr, &GameManager::finalBossChanged, this, [this]() {
+            if (!m_gameMgr) return;
+            if (!m_gameMgr->finalBossEncounterActive()) {
+                m_lastBossPhase = -1;
+                return;
+            }
+            const int ph = m_gameMgr->finalBossPhase();
+            if (ph != m_lastBossPhase) {
+                m_lastBossPhase = ph;
+                if (ph == 0) {
+                    playSound(QStringLiteral("alien-spaceship"), 1.0f);
+                } else if (ph == 2 || ph == 4 || ph == 6) {
+                    playSound(QStringLiteral("shockwave"), 0.95f);
+                } else if (ph == 8) {
+                    playSound(QStringLiteral("all-laps-cleared-or-won-the-game"), 1.0f);
+                }
+            }
+        });
     }
 
     if (m_vehicle) {
@@ -231,7 +269,7 @@ void AudioManager::hookMissionSystem(MissionSystem *ms) {
         playCue(cue.isEmpty() ? QStringLiteral("sfx_pickup_arrived") : cue, 0.95f);
     });
     connect(ms, &MissionSystem::missionCompleted, this, [this](const QString &, const QString &) {
-        playSound(QStringLiteral("race_finish"), 1.0f);
+        playSound(QStringLiteral("all-laps-cleared-or-won-the-game"), 1.0f);
     });
     connect(ms, &MissionSystem::missionFailed, this, [this](const QString &, const QString &) {
         playSound(QStringLiteral("game_over"), 1.0f);
@@ -240,10 +278,10 @@ void AudioManager::hookMissionSystem(MissionSystem *ms) {
         playSound(QStringLiteral("checkpoint"), 0.95f);
     });
     connect(ms, &MissionSystem::actChanged, this, [this](const QString &) {
-        playSound(QStringLiteral("lap_complete"), 1.0f);
+        playSound(QStringLiteral("win-music"), 1.0f);
     });
     connect(ms, &MissionSystem::garageRequested, this, [this](const QString &) {
-        playSound(QStringLiteral("purchase_success"), 0.9f);
+        playSound(QStringLiteral("win-music"), 0.9f);
     });
 }
 
@@ -256,7 +294,6 @@ void AudioManager::hookRailwaySystem(RailwaySystem *rs) {
 
 void AudioManager::hookInvasionDirector(InvasionDirector *id) {
     if (!id) return;
-    m_invasionDirector = id;
     connect(id, &InvasionDirector::audioCueRequested, this, [this](const QString &cue, float vol) {
         playCue(cue, vol);
     });
@@ -284,15 +321,23 @@ void AudioManager::hookDialogueSystem(DialogueSystem *ds) {
             if (ds->radioStyle()) {
                 playSound(QStringLiteral("phone_ring"), 0.70f);
             }
-            if (m_musicPlayer && m_musicPlayer->isPlaying()) {
-                m_musicPlayer->setVolume(effectiveMusicVol() * 0.40f);
+            if (m_musicOutput && m_musicPlayer && m_musicPlayer->playbackState() == QMediaPlayer::PlayingState) {
+                m_musicOutput->setVolume(effectiveMusicVol() * 0.40f);
             }
         }
     });
     connect(ds, &DialogueSystem::dialogueFinished, this, [this](const QString &) {
-        if (m_musicPlayer && m_musicPlayer->isPlaying()) {
-            m_musicPlayer->setVolume(effectiveMusicVol());
+        if (m_musicOutput && m_musicPlayer && m_musicPlayer->playbackState() == QMediaPlayer::PlayingState) {
+            m_musicOutput->setVolume(effectiveMusicVol());
         }
+    });
+}
+
+void AudioManager::hookRoadObstacleSystem(RoadObstacleSystem *ros) {
+    if (!ros) return;
+    connect(ros, &RoadObstacleSystem::obstacleCleared, this, [this](const QString &, const QString &) {
+        playSound(QStringLiteral("car-collision-when-hit"), 0.85f);
+        playSound(QStringLiteral("win-music"), 0.75f);
     });
 }
 
@@ -300,8 +345,8 @@ void AudioManager::setMasterVolume(int vol) {
     int clamped = std::clamp(vol, 0, 100);
     if (m_masterVolume != clamped) {
         m_masterVolume = clamped;
-        if (m_musicPlayer) m_musicPlayer->setVolume(effectiveMusicVol());
-        if (m_ambiencePlayer) m_ambiencePlayer->setVolume(effectiveSfxVol() * 0.55f);
+        if (m_musicOutput) m_musicOutput->setVolume(effectiveMusicVol());
+        if (m_ambienceOutput) m_ambienceOutput->setVolume(effectiveSfxVol() * 0.45f);
         emit volumeChanged();
     }
 }
@@ -310,9 +355,7 @@ void AudioManager::setMusicVolume(int vol) {
     int clamped = std::clamp(vol, 0, 100);
     if (m_musicVolume != clamped) {
         m_musicVolume = clamped;
-        if (m_musicPlayer) {
-            m_musicPlayer->setVolume(effectiveMusicVol());
-        }
+        if (m_musicOutput) m_musicOutput->setVolume(effectiveMusicVol());
         emit volumeChanged();
     }
 }
@@ -321,9 +364,7 @@ void AudioManager::setSfxVolume(int vol) {
     int clamped = std::clamp(vol, 0, 100);
     if (m_sfxVolume != clamped) {
         m_sfxVolume = clamped;
-        if (m_ambiencePlayer) {
-            m_ambiencePlayer->setVolume(effectiveSfxVol() * 0.55f);
-        }
+        if (m_ambienceOutput) m_ambienceOutput->setVolume(effectiveSfxVol() * 0.45f);
         emit volumeChanged();
     }
 }
@@ -331,43 +372,64 @@ void AudioManager::setSfxVolume(int vol) {
 void AudioManager::setMuted(bool mute) {
     if (m_muted != mute) {
         m_muted = mute;
-        if (m_musicPlayer) m_musicPlayer->setVolume(effectiveMusicVol());
-        if (m_ambiencePlayer) m_ambiencePlayer->setVolume(effectiveSfxVol() * 0.55f);
+        if (m_musicOutput) m_musicOutput->setVolume(effectiveMusicVol());
+        if (m_ambienceOutput) m_ambienceOutput->setVolume(effectiveSfxVol() * 0.45f);
         emit volumeChanged();
     }
 }
 
 void AudioManager::playSound(const QString &name, float intensity) {
-    if (m_muted || m_sfxVolume <= 0 || m_masterVolume <= 0) return;
+    if (m_muted || m_sfxVolume <= 0 || m_masterVolume <= 0 || m_sfxPool.isEmpty()) return;
 
-    const QString chosenName = resolveVariation(name);
-    QSoundEffect *effect = getOrCreateSound(chosenName);
-    if (!effect) return;
+    const QUrl url = resolveAudioUrl(name);
+    const float effVol = std::clamp(effectiveSfxVol() * intensity, 0.02f, 1.0f);
 
-    const float effVol = std::clamp(effectiveSfxVol() * intensity, 0.01f, 1.0f);
-    effect->setVolume(effVol);
-    effect->play();
+    // Prefer an idle channel that already has this URL loaded, else any idle channel, else round-robin
+    int chosen = -1;
+    for (int i = 0; i < m_sfxPool.size(); ++i) {
+        if (m_sfxPool[i].player->playbackState() != QMediaPlayer::PlayingState &&
+            m_sfxPool[i].loadedUrl == url) {
+            chosen = i;
+            break;
+        }
+    }
+    if (chosen < 0) {
+        for (int i = 0; i < m_sfxPool.size(); ++i) {
+            if (m_sfxPool[i].player->playbackState() != QMediaPlayer::PlayingState) {
+                chosen = i;
+                break;
+            }
+        }
+    }
+    if (chosen < 0) {
+        chosen = m_sfxPoolCursor;
+        m_sfxPoolCursor = (m_sfxPoolCursor + 1) % m_sfxPool.size();
+    }
+
+    SfxChannel &ch = m_sfxPool[chosen];
+    if (ch.loadedUrl != url) {
+        ch.player->setSource(url);
+        ch.loadedUrl = url;
+    } else {
+        ch.player->setPosition(0);
+    }
+    ch.output->setVolume(effVol);
+    ch.player->play();
 }
 
 void AudioManager::playMenuSound(const QString &name) {
-    QString soundName = name;
-    if (name == QLatin1String("menu_click") || name == QLatin1String("button_click")) {
-        soundName = QStringLiteral("menu_select");
-    }
-    playSound(soundName, 0.75f);
+    playSound(name, 0.85f);
 }
 
 void AudioManager::playCue(const QString &cueName, float volumeScale) {
     if (cueName.isEmpty()) return;
 
     QString mappedSound = cueName;
-    if (cueName == QLatin1String("slide_dawn") || cueName == QLatin1String("slide_campus") ||
-        cueName == QLatin1String("station_ambience") || cueName == QLatin1String("ambient_morning_static") ||
-        cueName == QLatin1String("crowd_murmur_hit")) {
+    if (cueName == QLatin1String("slide_dawn") || cueName == QLatin1String("slide_campus") || cueName == QLatin1String("station_ambience")) {
         playAmbience(QStringLiteral("ambient_city"));
         return;
     } else if (cueName == QLatin1String("sky_omen") || cueName == QLatin1String("distant_hum") || cueName == QLatin1String("incident_lead")) {
-        playAmbience(QStringLiteral("ambient_intro"));
+        playAmbience(QStringLiteral("alien-spaceship"));
         return;
     } else if (cueName == QLatin1String("intro_music_start")) {
         playMusic(QStringLiteral("music_menu"));
@@ -376,24 +438,16 @@ void AudioManager::playCue(const QString &cueName, float volumeScale) {
         stopMusic();
         return;
     } else if (cueName == QLatin1String("fly_over")) {
-        mappedSound = QStringLiteral("ship_pass");
+        mappedSound = QStringLiteral("alien-spaceship");
     } else if (cueName == QLatin1String("rumble")) {
         mappedSound = QStringLiteral("tremor");
     } else if (cueName == QLatin1String("impact")) {
-        mappedSound = QStringLiteral("crash_building");
+        mappedSound = QStringLiteral("car-crash-or-collision");
     } else if (cueName == QLatin1String("crack")) {
-        mappedSound = QStringLiteral("crash_scrape");
+        mappedSound = QStringLiteral("car-collision-when-hit");
     } else if (cueName == QLatin1String("title_hit")) {
-        mappedSound = QStringLiteral("race_finish");
+        mappedSound = QStringLiteral("win-music");
     } else if (cueName == QLatin1String("pod_fall")) {
-        mappedSound = QStringLiteral("shockwave");
-    } else if (cueName == QLatin1String("radio_beep_quiet")) {
-        mappedSound = QStringLiteral("phone_ring");
-    } else if (cueName == QLatin1String("engine_idle_rev")) {
-        mappedSound = QStringLiteral("engine_idle");
-    } else if (cueName == QLatin1String("siren_swell")) {
-        mappedSound = QStringLiteral("sfx_siren");
-    } else if (cueName == QLatin1String("sky_tear_boom")) {
         mappedSound = QStringLiteral("shockwave");
     }
 
@@ -401,16 +455,18 @@ void AudioManager::playCue(const QString &cueName, float volumeScale) {
 }
 
 void AudioManager::playMusic(const QString &trackName, bool loop) {
-    if (m_currentMusicName == trackName && m_musicPlayer && m_musicPlayer->isPlaying()) {
+    if (m_currentMusicName == trackName && m_musicPlayer &&
+        m_musicPlayer->playbackState() == QMediaPlayer::PlayingState) {
+        if (m_musicOutput) m_musicOutput->setVolume(effectiveMusicVol());
         return;
     }
 
     m_currentMusicName = trackName;
-    if (m_musicPlayer) {
+    if (m_musicPlayer && m_musicOutput) {
         m_musicPlayer->stop();
         m_musicPlayer->setSource(resolveAudioUrl(trackName));
-        m_musicPlayer->setLoopCount(loop ? QSoundEffect::Infinite : 1);
-        m_musicPlayer->setVolume(effectiveMusicVol());
+        m_musicPlayer->setLoops(loop ? QMediaPlayer::Infinite : 1);
+        m_musicOutput->setVolume(effectiveMusicVol());
         m_musicPlayer->play();
     }
     emit musicChanged();
@@ -425,16 +481,18 @@ void AudioManager::stopMusic() {
 }
 
 void AudioManager::playAmbience(const QString &ambienceName, bool loop) {
-    if (m_currentAmbienceName == ambienceName && m_ambiencePlayer && m_ambiencePlayer->isPlaying()) {
+    if (m_currentAmbienceName == ambienceName && m_ambiencePlayer &&
+        m_ambiencePlayer->playbackState() == QMediaPlayer::PlayingState) {
+        if (m_ambienceOutput) m_ambienceOutput->setVolume(effectiveSfxVol() * 0.45f);
         return;
     }
 
     m_currentAmbienceName = ambienceName;
-    if (m_ambiencePlayer) {
+    if (m_ambiencePlayer && m_ambienceOutput) {
         m_ambiencePlayer->stop();
         m_ambiencePlayer->setSource(resolveAudioUrl(ambienceName));
-        m_ambiencePlayer->setLoopCount(loop ? QSoundEffect::Infinite : 1);
-        m_ambiencePlayer->setVolume(effectiveSfxVol() * 0.55f);
+        m_ambiencePlayer->setLoops(loop ? QMediaPlayer::Infinite : 1);
+        m_ambienceOutput->setVolume(effectiveSfxVol() * 0.45f);
         m_ambiencePlayer->play();
     }
 }
@@ -459,41 +517,33 @@ void AudioManager::onGameStateChanged() {
 
     case GameManager::StoryIntro:
         stopMusic();
-        playAmbience(QStringLiteral("ambient_intro"));
+        playAmbience(QStringLiteral("alien-spaceship"));
         stopVehicleAudio();
         break;
 
     case GameManager::ExploreMap:
     case GameManager::Playing:
-        if (m_currentMusicName == QStringLiteral("music_gameplay") && m_musicPlayer && m_musicPlayer->isPlaying()) {
-            m_musicPlayer->setVolume(effectiveMusicVol());
-        } else {
-            playMusic(QStringLiteral("music_gameplay"));
-        }
-        if (m_currentAmbienceName == QStringLiteral("ambient_city") && m_ambiencePlayer && m_ambiencePlayer->isPlaying()) {
-            m_ambiencePlayer->setVolume(effectiveSfxVol() * 0.55f);
-        } else {
-            playAmbience(QStringLiteral("ambient_city"));
-        }
+        playMusic(QStringLiteral("music_gameplay"));
+        playAmbience(QStringLiteral("ambient_city"));
         break;
 
     case GameManager::Paused:
-        if (m_musicPlayer && m_musicPlayer->isPlaying()) {
-            m_musicPlayer->setVolume(effectiveMusicVol() * 0.35f);
+        if (m_musicOutput && m_musicPlayer && m_musicPlayer->playbackState() == QMediaPlayer::PlayingState) {
+            m_musicOutput->setVolume(effectiveMusicVol() * 0.35f);
         }
         playSound(QStringLiteral("game_pause"), 0.85f);
         break;
 
     case GameManager::Cutscene:
-        if (m_musicPlayer && m_musicPlayer->isPlaying()) {
-            m_musicPlayer->setVolume(effectiveMusicVol() * 0.30f);
+        if (m_musicOutput && m_musicPlayer && m_musicPlayer->playbackState() == QMediaPlayer::PlayingState) {
+            m_musicOutput->setVolume(effectiveMusicVol() * 0.30f);
         }
         stopVehicleAudio();
         break;
 
     case GameManager::Dialogue:
-        if (m_musicPlayer && m_musicPlayer->isPlaying()) {
-            m_musicPlayer->setVolume(effectiveMusicVol() * 0.40f);
+        if (m_musicOutput && m_musicPlayer && m_musicPlayer->playbackState() == QMediaPlayer::PlayingState) {
+            m_musicOutput->setVolume(effectiveMusicVol() * 0.40f);
         }
         break;
 
@@ -509,7 +559,7 @@ void AudioManager::onGameStateChanged() {
         stopMusic();
         stopAmbience();
         stopVehicleAudio();
-        playSound(QStringLiteral("race_finish"), 1.0f);
+        playSound(QStringLiteral("all-laps-cleared-or-won-the-game"), 1.0f);
         break;
 
     default:
@@ -559,57 +609,9 @@ void AudioManager::updateVehicleAudio(float dt) {
     const bool isSkid = (isHandbrake && speedKmh > 15.0f) || (isBraking && speedKmh > 38.0f) || (latSpd > 2.8f && speedKmh > 20.0f);
 
     updateEngineLayers(rpm, speedKmh, throttle, isBraking, isSkid, isHorn);
-    updateAmbientSoundscape(dt);
 
     if (m_scrapeCooldown > 0.0f) {
         m_scrapeCooldown -= dt;
-    }
-}
-
-void AudioManager::updateAmbientSoundscape(float dt) {
-    if (m_muted || m_sfxVolume <= 0 || m_masterVolume <= 0 || !m_gameMgr) return;
-    const int st = m_gameMgr->state();
-    if (st != GameManager::Playing && st != GameManager::ExploreMap) return;
-
-    m_ambientSoundTimer += dt;
-    if (m_ambientSoundTimer >= m_nextAmbientInterval) {
-        m_ambientSoundTimer = 0.0f;
-        m_nextAmbientInterval = 13.0f + static_cast<float>(rand() % 160) * 0.1f; // 13 to 29 seconds
-
-        const bool isStory = m_gameMgr->storyActive();
-        const int invasionIntensity = m_invasionDirector ? m_invasionDirector->intensity() : 0;
-
-        if (isStory && invasionIntensity >= 2) {
-            // Intense invasion ambience: distant explosions, sirens, tremors
-            int r = rand() % 3;
-            if (r == 0) {
-                playSound(QStringLiteral("sfx_distant_explosion"), 0.35f);
-            } else if (r == 1) {
-                playSound(QStringLiteral("sfx_siren"), 0.30f);
-            } else {
-                playSound(QStringLiteral("tremor"), 0.30f);
-            }
-        } else if (isStory) {
-            // Early story: distant siren, distant car horn, tremor
-            int r = rand() % 3;
-            if (r == 0) {
-                playSound(QStringLiteral("sfx_siren"), 0.25f);
-            } else if (r == 1) {
-                playSound(QStringLiteral("car_horn"), 0.20f);
-            } else {
-                playSound(QStringLiteral("birds"), 0.30f);
-            }
-        } else {
-            // ExploreMap / peaceful: birds chirping, distant car horn, crossing bell
-            int r = rand() % 3;
-            if (r == 0) {
-                playSound(QStringLiteral("birds"), 0.35f);
-            } else if (r == 1) {
-                playSound(QStringLiteral("car_horn"), 0.18f);
-            } else {
-                playSound(QStringLiteral("sfx_crossing_bell"), 0.22f);
-            }
-        }
     }
 }
 
@@ -622,6 +624,14 @@ void AudioManager::updateCustomEngineAudio(float dt, float rpm, float speedKmh, 
     updateEngineLayers(rpm, speedKmh, throttle, isBraking, isSkid, horn);
 }
 
+void AudioManager::updateAmbientSoundscape(float dt) {
+    Q_UNUSED(dt);
+    if (m_muted || m_sfxVolume <= 0 || m_masterVolume <= 0) return;
+    if (m_ambiencePlayer && m_ambiencePlayer->playbackState() != QMediaPlayer::PlayingState) {
+        playAmbience(QStringLiteral("ambient_city"));
+    }
+}
+
 void AudioManager::updateEngineLayers(float rpm, float speedKmh, float throttle, bool isBraking, bool isSkid, bool isHorn) {
     Q_UNUSED(isBraking);
     if (m_muted || m_sfxVolume <= 0 || m_masterVolume <= 0) {
@@ -629,59 +639,50 @@ void AudioManager::updateEngineLayers(float rpm, float speedKmh, float throttle,
         return;
     }
 
-    if (!m_vehicleAudioStarted) {
-        m_engineIdle->play();
-        m_engineLow->play();
-        m_engineMid->play();
-        m_engineHigh->play();
-        m_vehicleAudioStarted = true;
+    const float masterSfx = effectiveSfxVol() * 0.60f;
+    const float rpmNorm = std::clamp((rpm - 900.0f) / 6700.0f, 0.0f, 1.0f);
+    const float loadFactor = 0.45f + 0.40f * std::clamp(throttle, 0.0f, 1.0f) + 0.25f * rpmNorm;
+
+    if (m_enginePlayer && m_engineOutput) {
+        m_engineOutput->setVolume(std::clamp(masterSfx * loadFactor, 0.05f, 0.90f));
+        m_enginePlayer->setPlaybackRate(0.72 + rpmNorm * 0.92);
+        if (!m_vehicleAudioStarted || m_enginePlayer->playbackState() != QMediaPlayer::PlayingState) {
+            m_enginePlayer->play();
+            m_vehicleAudioStarted = true;
+        }
     }
 
-    float wIdle = 0.0f, wLow = 0.0f, wMid = 0.0f, wHigh = 0.0f;
-
-    if (rpm < 1800.0f) {
-        wIdle = std::clamp((1800.0f - rpm) / 900.0f, 0.0f, 1.0f);
-        wLow = 1.0f - wIdle;
-    } else if (rpm < 3600.0f) {
-        wLow = std::clamp((3600.0f - rpm) / 1800.0f, 0.0f, 1.0f);
-        wMid = 1.0f - wLow;
-    } else if (rpm < 5600.0f) {
-        wMid = std::clamp((5600.0f - rpm) / 2000.0f, 0.0f, 1.0f);
-        wHigh = 1.0f - wMid;
-    } else {
-        wHigh = 1.0f;
+    if (m_skidPlayer && m_skidOutput) {
+        if (isSkid) {
+            const float skidVol = std::clamp(speedKmh / 75.0f, 0.30f, 0.90f) * masterSfx;
+            m_skidOutput->setVolume(skidVol);
+            if (m_skidPlayer->playbackState() != QMediaPlayer::PlayingState) {
+                m_skidPlayer->play();
+            }
+        } else {
+            if (m_skidPlayer->playbackState() == QMediaPlayer::PlayingState) {
+                m_skidPlayer->stop();
+            }
+        }
     }
 
-    const float masterSfx = effectiveSfxVol() * 0.65f;
-    const float loadFactor = 0.70f + 0.30f * std::clamp(throttle, 0.0f, 1.0f);
-
-    m_engineIdle->setVolume(wIdle * masterSfx * 0.75f);
-    m_engineLow->setVolume(wLow * masterSfx * loadFactor);
-    m_engineMid->setVolume(wMid * masterSfx * loadFactor);
-    m_engineHigh->setVolume(wHigh * masterSfx * loadFactor);
-
-    if (isSkid) {
-        const float skidVol = std::clamp(speedKmh / 80.0f, 0.25f, 0.85f) * masterSfx;
-        m_skidPlayer->setVolume(skidVol);
-        if (!m_skidPlayer->isPlaying()) m_skidPlayer->play();
-    } else {
-        if (m_skidPlayer->isPlaying()) m_skidPlayer->stop();
-    }
-
-    if (isHorn) {
-        m_hornPlayer->setVolume(masterSfx * 0.95f);
-        if (!m_hornPlayer->isPlaying()) m_hornPlayer->play();
-    } else {
-        if (m_hornPlayer->isPlaying()) m_hornPlayer->stop();
+    if (m_hornPlayer && m_hornOutput) {
+        if (isHorn) {
+            m_hornOutput->setVolume(masterSfx * 0.95f);
+            if (m_hornPlayer->playbackState() != QMediaPlayer::PlayingState) {
+                m_hornPlayer->play();
+            }
+        } else {
+            if (m_hornPlayer->playbackState() == QMediaPlayer::PlayingState) {
+                m_hornPlayer->stop();
+            }
+        }
     }
 }
 
 void AudioManager::stopVehicleAudio() {
-    if (m_engineIdle && m_engineIdle->isPlaying()) m_engineIdle->stop();
-    if (m_engineLow && m_engineLow->isPlaying()) m_engineLow->stop();
-    if (m_engineMid && m_engineMid->isPlaying()) m_engineMid->stop();
-    if (m_engineHigh && m_engineHigh->isPlaying()) m_engineHigh->stop();
-    if (m_skidPlayer && m_skidPlayer->isPlaying()) m_skidPlayer->stop();
-    if (m_hornPlayer && m_hornPlayer->isPlaying()) m_hornPlayer->stop();
+    if (m_enginePlayer && m_enginePlayer->playbackState() == QMediaPlayer::PlayingState) m_enginePlayer->stop();
+    if (m_skidPlayer && m_skidPlayer->playbackState() == QMediaPlayer::PlayingState) m_skidPlayer->stop();
+    if (m_hornPlayer && m_hornPlayer->playbackState() == QMediaPlayer::PlayingState) m_hornPlayer->stop();
     m_vehicleAudioStarted = false;
 }

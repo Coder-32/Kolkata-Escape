@@ -235,6 +235,7 @@ int main(int argc, char *argv[]) {
   audioManager.hookCinematicPlayer(&cinematicPlayer);
   audioManager.hookIncidentPlayer(&incidentPlayer);
   audioManager.hookDialogueSystem(&dialogueSystem);
+  audioManager.hookRoadObstacleSystem(&roadObstacles);
 
   QObject::connect(&gameManager, &GameManager::storyDeckRequested, &gameManager,
                    [&](const QString &deckId) {

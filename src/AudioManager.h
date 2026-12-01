@@ -6,7 +6,8 @@
 #include <QUrl>
 #include <QVector>
 
-class QSoundEffect;
+class QMediaPlayer;
+class QAudioOutput;
 class VehicleController;
 class GameManager;
 class CheckpointSystem;
@@ -17,6 +18,7 @@ class StorySlidePlayer;
 class CinematicPlayer;
 class IncidentPlayer;
 class DialogueSystem;
+class RoadObstacleSystem;
 
 class AudioManager : public QObject {
     Q_OBJECT
@@ -41,6 +43,7 @@ public:
     void hookCinematicPlayer(CinematicPlayer *cp);
     void hookIncidentPlayer(IncidentPlayer *ip);
     void hookDialogueSystem(DialogueSystem *ds);
+    void hookRoadObstacleSystem(RoadObstacleSystem *ros);
 
     int masterVolume() const { return m_masterVolume; }
     void setMasterVolume(int vol);
@@ -84,10 +87,14 @@ public slots:
     void onSoundCueRequested(const QString &cueName);
 
 private:
-    QUrl resolveAudioUrl(const QString &filename) const;
-    QString resolveVariation(const QString &baseName) const;
-    void preloadSounds();
-    QSoundEffect *getOrCreateSound(const QString &name);
+    struct SfxChannel {
+        QMediaPlayer *player = nullptr;
+        QAudioOutput *output = nullptr;
+        QUrl loadedUrl;
+    };
+
+    QUrl resolveAudioUrl(const QString &logicalName) const;
+    QString mapLogicalSound(const QString &name) const;
     float effectiveMusicVol() const;
     float effectiveSfxVol() const;
     void updateEngineLayers(float rpm, float speedKmh, float throttle, bool isBraking, bool isSkid, bool horn);
@@ -96,7 +103,6 @@ private:
 
     GameManager *m_gameMgr = nullptr;
     VehicleController *m_vehicle = nullptr;
-    InvasionDirector *m_invasionDirector = nullptr;
 
     int m_masterVolume = 85;
     int m_musicVolume = 75;
@@ -106,24 +112,29 @@ private:
     QString m_currentMusicName;
     QString m_currentAmbienceName;
 
-    QSoundEffect *m_musicPlayer = nullptr;
-    QSoundEffect *m_ambiencePlayer = nullptr;
+    QMediaPlayer *m_musicPlayer = nullptr;
+    QAudioOutput *m_musicOutput = nullptr;
 
-    // Dynamic vehicle layers
-    QSoundEffect *m_engineIdle = nullptr;
-    QSoundEffect *m_engineLow = nullptr;
-    QSoundEffect *m_engineMid = nullptr;
-    QSoundEffect *m_engineHigh = nullptr;
-    QSoundEffect *m_skidPlayer = nullptr;
-    QSoundEffect *m_hornPlayer = nullptr;
+    QMediaPlayer *m_ambiencePlayer = nullptr;
+    QAudioOutput *m_ambienceOutput = nullptr;
+
+    // Dynamic vehicle layers (MP3-capable QMediaPlayer)
+    QMediaPlayer *m_enginePlayer = nullptr;
+    QAudioOutput *m_engineOutput = nullptr;
+
+    QMediaPlayer *m_skidPlayer = nullptr;
+    QAudioOutput *m_skidOutput = nullptr;
+
+    QMediaPlayer *m_hornPlayer = nullptr;
+    QAudioOutput *m_hornOutput = nullptr;
 
     bool m_vehicleAudioStarted = false;
     int m_lastGear = 1;
+    int m_lastBossPhase = -1;
+    bool m_lastPhoneActive = false;
     float m_scrapeCooldown = 0.0f;
-    float m_ambientSoundTimer = 0.0f;
-    float m_nextAmbientInterval = 14.0f;
 
-    // Polyphonic sound pool per sound name
-    QMap<QString, QVector<QSoundEffect*>> m_soundPools;
-    QMap<QString, int> m_soundPoolIndices;
+    // Shared polyphonic pool for one-shot SFX (supports both MP3 and WAV)
+    QVector<SfxChannel> m_sfxPool;
+    int m_sfxPoolCursor = 0;
 };

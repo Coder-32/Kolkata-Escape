@@ -33,6 +33,7 @@ Item {
     required property var incidentCtrl
     required property bool galleryMode
     required property bool carViewerMode
+    property real currentFps: 0.0
 
     property string subScreen: "main" // "main", "story", "new_slot", "difficulty", "explore", "settings", "controls"
     property int selectedMainIdx: 0
@@ -1483,7 +1484,7 @@ Item {
                 font.family: "Consolas"
             }
 
-            // Graphics Preset
+            // Graphics Preset + Live FPS Status
             Row {
                 spacing: 12
                 Text { width: 170; anchors.verticalCenter: parent.verticalCenter; text: "Graphics Preset:"; color: "#F8FAFC"; font.family: "Consolas" }
@@ -1492,6 +1493,24 @@ Item {
                     delegate: MenuBtn {
                         text: modelData + (menuRoot.gameMgr && menuRoot.gameMgr.graphicsPreset === index ? " *" : "")
                         onClicked: menuRoot.gameMgr.graphicsPreset = index
+                    }
+                }
+                Rectangle {
+                    height: 28
+                    width: settingsFpsText.implicitWidth + 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    radius: 6
+                    color: "#0F172A"
+                    border.color: menuRoot.currentFps >= 55 ? "#34D399" : (menuRoot.currentFps >= 30 ? "#FBBF24" : "#F87171")
+                    border.width: 1
+                    Text {
+                        id: settingsFpsText
+                        anchors.centerIn: parent
+                        text: (menuRoot.currentFps > 0 ? Math.round(menuRoot.currentFps) : "--") + " FPS"
+                        color: menuRoot.currentFps >= 55 ? "#34D399" : (menuRoot.currentFps >= 30 ? "#FBBF24" : "#F87171")
+                        font.pixelSize: 12
+                        font.bold: true
+                        font.family: "Consolas"
                     }
                 }
             }
@@ -1580,6 +1599,30 @@ Item {
                 font.family: "Consolas"
             }
             MenuBtn { text: "Back"; soundType: "menu_back"; onClicked: menuRoot.subScreen = "settings" }
+        }
+    }
+
+    // Live FPS & Graphics Mode status pill across Main Menu, Settings, Pause & Game Over
+    Rectangle {
+        visible: menuRoot.blocksGameplay && !menuRoot.inSlides && !menuRoot.inIncident
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: 20
+        height: 26
+        width: menuFpsLabel.implicitWidth + 18
+        radius: 6
+        color: "#D90B1220"
+        border.color: menuRoot.currentFps >= 55 ? "#34D399" : (menuRoot.currentFps >= 30 ? "#FBBF24" : "#F87171")
+        border.width: 1
+        Text {
+            id: menuFpsLabel
+            anchors.centerIn: parent
+            readonly property string gfxTag: menuRoot.gameMgr ? (menuRoot.gameMgr.graphicsPreset === 0 ? "LOW" : (menuRoot.gameMgr.graphicsPreset >= 2 ? "HIGH" : "MED")) : "MED"
+            text: "GFX: " + gfxTag + "  •  " + (menuRoot.currentFps > 0 ? Math.round(menuRoot.currentFps) : "--") + " FPS"
+            color: menuRoot.currentFps >= 55 ? "#34D399" : (menuRoot.currentFps >= 30 ? "#FBBF24" : "#F87171")
+            font.pixelSize: 11
+            font.bold: true
+            font.family: "Consolas"
         }
     }
 }

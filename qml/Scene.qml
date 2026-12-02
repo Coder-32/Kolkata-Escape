@@ -3997,6 +3997,25 @@ Window {
                         font.pixelSize: 10
                     }
                 }
+                Rectangle {
+                    id: hudFpsBadge
+                    height: 18
+                    width: hudFpsLabel.implicitWidth + 12
+                    radius: 4
+                    color: "#0F172A"
+                    border.color: root.currentFps >= 55 ? "#34D399" : (root.currentFps >= 30 ? "#FBBF24" : "#F87171")
+                    border.width: 1
+                    Text {
+                        id: hudFpsLabel
+                        anchors.centerIn: parent
+                        readonly property string gfxTag: gameManager ? (gameManager.graphicsPreset === 0 ? "LOW" : (gameManager.graphicsPreset >= 2 ? "HIGH" : "MED")) : "MED"
+                        text: gfxTag + " • " + (root.currentFps > 0 ? Math.round(root.currentFps) : "--") + " FPS"
+                        color: root.currentFps >= 55 ? "#34D399" : (root.currentFps >= 30 ? "#FBBF24" : "#F87171")
+                        font.pixelSize: 10
+                        font.bold: true
+                        font.family: "Consolas"
+                    }
+                }
             }
 
             // Driving Mode Speedometer & Drivetrain
@@ -4232,11 +4251,13 @@ Window {
             }
 
             Text {
+                readonly property string gfxTag: gameManager ? (gameManager.graphicsPreset === 0 ? "LOW" : (gameManager.graphicsPreset >= 2 ? "HIGH" : "MED")) : "MED"
                 text: "FPS: " + root.currentFps.toFixed(0) +
+                      "  |  Gfx: " + gfxTag +
                       "  |  Phys: " + (root.drivingMode ? vehicleCtrl.physicsStepTimeMs.toFixed(2) : "0.00") + " ms" +
-                      "  |  Shadows: " + (root.shadowsEnabled ? (root.drivingMode ? "ON (60m)" : "ON (150m)") : "OFF") +
+                      "  |  Shadows: " + (root.shadowsEnabled ? (root.drivingMode ? Math.round(gameManager ? gameManager.presetShadowFarDriving : 60) + "m" : Math.round(gameManager ? gameManager.presetShadowFarFreeFly : 150) + "m") : "OFF") +
                       "  |  Tris: " + ((tileManager.totalTriangles + landmarkBuilder.triangleCount + campusBuilder.groundTriangleCount + campusBuilder.buildingsTriangleCount + streetFurniture.totalTriangles + trafficSystem.totalTriangles) / 1000).toFixed(1) + "k"
-                color: root.currentFps >= 60 ? "#7CE38B" : "#F0C869"
+                color: root.currentFps >= 55 ? "#7CE38B" : (root.currentFps >= 30 ? "#F0C869" : "#F87171")
                 font.pixelSize: 11
                 font.family: "Consolas"
             }
@@ -6182,6 +6203,7 @@ Window {
         incidentCtrl: incidentPlayer
         galleryMode: root.galleryMode
         carViewerMode: root.carViewerMode
+        currentFps: root.currentFps
     }
 
     // Isolated 2-Player Local Split-Screen Racing Mode (active only when ENABLE_RACE_MODE=ON & user selects Street Race)

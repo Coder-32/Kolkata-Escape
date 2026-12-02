@@ -147,6 +147,9 @@ set_source_files_properties(qml/vfx_soft_particle.frag PROPERTIES
 set_source_files_properties(qml/vfx_veil.frag PROPERTIES
     QT_RESOURCE_ALIAS vfx_veil.frag
 )
+set_source_files_properties(assets/story_final/finale_arena_backdrop.png PROPERTIES
+    QT_RESOURCE_ALIAS assets/story_final/finale_arena_backdrop.png
+)
 
 qt_add_qml_module(KolkataEscape
     URI KolkataEscape
@@ -162,6 +165,7 @@ qt_add_qml_module(KolkataEscape
         qml/AnchorSpire.qml
         qml/FinaleFightSequence.qml
     RESOURCES
+        assets/story_final/finale_arena_backdrop.png
         qml/ground.frag
         qml/facade.frag
         qml/shopfront.frag

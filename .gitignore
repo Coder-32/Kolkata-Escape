@@ -76,16 +76,13 @@ err.txt
 out.txt
 stderr.log
 
-# Temporary Screen Captures & Static Images (excluded from public Git repo)
+# Temporary Screen Captures & Root Verification Screenshots
 *_capture.png
 crop_*.png
 screenshot*.png
-*.png
-*.jpg
-*.jpeg
-*.bmp
-*.webp
-*.gif
+/race_v2_splitscreen.png
+/story_part*.png
+/finale_p*.png
 
 # Operating System Files
 .DS_Store

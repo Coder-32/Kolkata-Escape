@@ -76,10 +76,16 @@ err.txt
 out.txt
 stderr.log
 
-# Temporary Screen Captures
+# Temporary Screen Captures & Static Images (excluded from public Git repo)
 *_capture.png
 crop_*.png
 screenshot*.png
+*.png
+*.jpg
+*.jpeg
+*.bmp
+*.webp
+*.gif
 
 # Operating System Files
 .DS_Store

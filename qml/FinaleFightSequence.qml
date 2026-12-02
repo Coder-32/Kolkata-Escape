@@ -258,22 +258,42 @@ Node {
     visible: active
 
     // =========================================================================
-    // 1. DEDICATED LIT 8B BREACH ARENA & WIDE BACKDROP
+    // 1. DEDICATED LIT 8B BREACH ARENA & PROCEDURAL HORIZON BACKDROP
     // =========================================================================
     Model {
         source: "#Rectangle"
         position: Qt.vector3d(0.0, 14.0, -48.0)
         scale: Qt.vector3d(1.65, 0.78, 1.0)
         materials: [PrincipledMaterial {
-            baseColor: "#ffffff"
-            baseColorMap: Texture {
-                source: "qrc:/qt/qml/KolkataEscape/assets/story_final/finale_arena_backdrop.png"
-                generateMipmaps: true
-                mipFilter: Texture.Linear
-            }
+            baseColor: "#140b18"
             lighting: PrincipledMaterial.NoLighting
             opacity: 1.0
         }]
+    }
+    // Breach horizon glow band + distant skyline silhouettes
+    Model {
+        source: "#Rectangle"
+        position: Qt.vector3d(0.0, 4.5, -47.2)
+        scale: Qt.vector3d(1.65, 0.16, 1.0)
+        materials: [PrincipledMaterial {
+            baseColor: "#7c1d2e"
+            emissiveFactor: Qt.vector3d(0.45, 0.10, 0.18)
+            lighting: PrincipledMaterial.NoLighting
+            opacity: 0.92
+        }]
+    }
+    Repeater3D {
+        model: 11
+        delegate: Model {
+            required property int index
+            source: "#Cube"
+            position: Qt.vector3d(-44.0 + index * 8.8, 3.2 + ((index * 19) % 5) * 1.1, -46.0)
+            scale: Qt.vector3d(0.068, 0.065 + ((index * 13) % 4) * 0.025, 0.025)
+            materials: [PrincipledMaterial {
+                baseColor: "#0a0d16"
+                lighting: PrincipledMaterial.NoLighting
+            }]
+        }
     }
 
     // Dark Wet Cracked Asphalt Road Deck (90m x 1m x 60m)
